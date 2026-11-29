@@ -54,6 +54,7 @@ function hasSelection(doc) {
 /* The active selection as a 0..1 map at the analysis size, or null if there is none / it cannot be read. */
 async function readSelectionMask(doc, fw, fh, lw, lh) {
   let result = null;
+  let disposed = false;
   try {
     result = await imaging.getSelection({
       documentID: doc.id,
@@ -62,7 +63,6 @@ async function readSelectionMask(doc, fw, fh, lw, lh) {
     });
     const im = result.imageData;
     if (im.width !== lw || im.height !== lh) {
-      im.dispose();
       throw new UserError("Photoshop returned a selection mask with unexpected dimensions. The image was not changed.");
     }
     const data = await im.getData({ chunky: true });
@@ -71,12 +71,13 @@ async function readSelectionMask(doc, fw, fh, lw, lh) {
     let sum = 0;
     for (let i = 0; i < mask.length; i++) { const v = data[i * step] / 255; mask[i] = v; sum += v; }
     im.dispose();
+    disposed = true;
     if (sum <= 0) {
       throw new UserError("The active selection could not be read. The image was not changed.");
     }
     return mask;
   } catch (e) {
-    if (result && result.imageData) {
+    if (!disposed && result && result.imageData) {
       try { result.imageData.dispose(); } catch (disposeError) { /* ignore cleanup errors */ }
     }
     if (e instanceof UserError) throw e;
