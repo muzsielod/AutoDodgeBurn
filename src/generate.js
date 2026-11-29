@@ -61,17 +61,27 @@ async function readSelectionMask(doc, fw, fh, lw, lh) {
       targetSize: { width: lw, height: lh }
     });
     const im = result.imageData;
-    if (im.width !== lw || im.height !== lh) { im.dispose(); return null; }
+    if (im.width !== lw || im.height !== lh) {
+      im.dispose();
+      throw new UserError("Photoshop returned a selection mask with unexpected dimensions. The image was not changed.");
+    }
     const data = await im.getData({ chunky: true });
     const step = im.components || 1;
     const mask = new Float32Array(lw * lh);
     let sum = 0;
     for (let i = 0; i < mask.length; i++) { const v = data[i * step] / 255; mask[i] = v; sum += v; }
     im.dispose();
-    return sum > 0 ? mask : null;
+    if (sum <= 0) {
+      throw new UserError("The active selection could not be read. The image was not changed.");
+    }
+    return mask;
   } catch (e) {
-    console.warn("Auto Dodge & Burn: could not read the selection, using the whole image.", e);
-    return null;
+    if (result && result.imageData) {
+      try { result.imageData.dispose(); } catch (disposeError) { /* ignore cleanup errors */ }
+    }
+    if (e instanceof UserError) throw e;
+    console.warn("Auto Dodge & Burn: could not read the active selection.", e);
+    throw new UserError("Could not read the active selection, so no changes were made. Try reselecting the area and run again.");
   }
 }
 
