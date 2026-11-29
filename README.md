@@ -17,9 +17,9 @@ Photoshop on the iPad or in the web version.
    (Loaded this way, it stays until Photoshop closes. To keep it, choose *Package* in the same menu
    and double-click the `.ccx` it creates.)
 
-**Option B - the prebuilt `AutoDodgeBurn.ccx`**
-Double-click it; Creative Cloud will offer to install it (choose "Install locally" when it warns that the
-plugin is unverified). If that does not work, use option A.
+**Option B - a packaged `.ccx` file**
+There is currently no prebuilt `AutoDodgeBurn.ccx` in this repository. To create one, use the UXP Developer Tool:
+choose *Package* from the plugin row's `...` menu, then double-click the generated `.ccx` file to install it.
 
 Then open **Plugins > Auto Dodge & Burn**.
 
