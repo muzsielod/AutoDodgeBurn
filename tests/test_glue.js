@@ -13,7 +13,7 @@ let world;
 function newWorld(over) {
   world = Object.assign({
     doc: null, events: [], puts: [], layerCount: 0, getPixelsCalls: [], selection: null,
-    failGetPixels: false, image: null
+    failGetPixels: false, failGetSelection: false, image: null
   }, over || {});
   return world;
 }
@@ -74,6 +74,7 @@ const mockPhotoshop = {
       return { imageData: { width: w, height: h, components: 3, colorProfile: "sRGB IEC61966-2.1", async getData() { return data; }, dispose() { world.events.push(["dispose"]); } }, sourceBounds: { left: 0, top: 0, right: w, bottom: h }, level: 0 };
     },
     async getSelection(o) {
+      if (world.failGetSelection) throw new Error("selection read failed");
       const w = o.targetSize.width, h = o.targetSize.height;
       const d = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w / 2; x++) d[y * w + x] = 255;
       return { imageData: { width: w, height: h, components: 1, async getData() { return d; }, dispose() {} } };
@@ -93,7 +94,7 @@ const mockPhotoshop = {
 };
 const origLoad = Module._load;
 Module._load = function (request, parent, isMain) { return request === "photoshop" ? mockPhotoshop : origLoad.apply(this, arguments); };
-const { generate, UserError, GROUP_NAME } = require("../AutoDodgeBurn/src/generate.js");
+const { generate, UserError, GROUP_NAME } = require("../src/generate.js");
 const P = { strength: 100, dodge: 100, burn: 100, volume: 40, protect: 50, skin: true, skinTolerance: 50, useSelection: true, separateLayers: true };
 const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e => e[1]);
 
@@ -188,6 +189,17 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
       const v = p.buf[(y * p.width + x) * 3]; if (v !== 128) { if (x < 380) leftChanged++; else if (x > 420) rightChanged++; }
     }
     assert(leftChanged > 20, "left " + leftChanged); assert.strictEqual(rightChanged, 0, "right " + rightChanged);
+  });
+
+  await test("selection read failure aborts instead of applying changes to the whole image", async () => {
+    newWorld(); world.doc = makeDoc(800, 400, { selection: { bounds: { left: 0, top: 0, right: 400, bottom: 400 } } });
+    world.failGetSelection = true;
+    const old = { id: 50, name: GROUP_NAME, visible: true }; world.doc.layers = [old];
+    await assert.rejects(() => generate(P, {}), e => e instanceof UserError && /no changes were made/i.test(e.message));
+    assert.strictEqual(names().length, 0);
+    assert.strictEqual(world.puts.length, 0);
+    assert.strictEqual(old.visible, true);
+    assert.deepStrictEqual(world.events.filter(e => e[0] === "resumeHistory"), [["resumeHistory", false]]);
   });
 
   await test("selection is ignored when the option is off", async () => {
