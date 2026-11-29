@@ -1,0 +1,29 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, "fix/**"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  node-tests:
+    name: Node tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test core algorithm
+        run: node tests/test_core.js
+      - name: Test Photoshop integration glue
+        run: node tests/test_glue.js
+      - name: Test panel wiring
+        run: node tests/test_ui.js
