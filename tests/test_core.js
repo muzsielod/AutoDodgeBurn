@@ -1,6 +1,6 @@
 "use strict";
 const assert = require("assert");
-const core = require("../AutoDodgeBurn/src/dodgeburn.js");
+const core = require("../src/dodgeburn.js");
 let passed = 0;
 function test(name, fn) { try { fn(); passed++; console.log("  ok   " + name); } catch (e) { console.log("  FAIL " + name + "\n       " + e.message); process.exitCode = 1; } }
 
@@ -87,9 +87,9 @@ test("selection mask confines the effect", () => {
   const mask = new Float32Array(200 * 120); for (let y = 0; y < 120; y++) for (let x = 0; x < 100; x++) mask[y * 200 + x] = 1;
   const r = core.analyze(im.rgb, 200, 120, 3, { strength: 100, volume: 60, mask, debug: true });
   let inside = 0, outside = 0;
-  for (let y = 0; y < 120; y++) for (let x = 0; x < 200; x++) { const v = Math.abs(r.debug.delta[y * 200 + x]); if (x < 80) inside = Math.max(inside, v); if (x > 125) outside = Math.max(outside, v); }
+  for (let y = 0; y < 120; y++) for (let x = 0; x < 200; x++) { const v = Math.abs(r.debug.delta[y * 200 + x]); if (x < 80) inside = Math.max(inside, v); if (x >= 100) outside = Math.max(outside, v); }
   assert(inside > 0.01, "inside " + inside);
-  assert(outside < 0.001, "outside " + outside);
+  assert(outside < 1e-7, "outside selection must be neutral, got " + outside);
 });
 
 test("RGBA input (stride 4) gives the same result as RGB", () => {
