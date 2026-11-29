@@ -5,6 +5,10 @@ const generator = require("./src/generate.js");
 
 const SLIDERS = ["strength", "dodge", "burn", "volume", "protect", "skinTolerance"];
 const CHECKS = ["useSelection", "skin", "separateLayers"];
+const DEFAULTS = {
+  strength: 80, dodge: 100, burn: 100, volume: 30, protect: 50, skinTolerance: 50,
+  useSelection: true, skin: true, separateLayers: true
+};
 const STORE_KEY = "autoDodgeBurn.settings.v1";
 
 let busy = false;
@@ -20,6 +24,14 @@ function readParams() {
 
 function saveSettings() {
   try { localStorage.setItem(STORE_KEY, JSON.stringify(readParams())); } catch (e) { /* storage is optional */ }
+}
+
+function resetSettings() {
+  SLIDERS.forEach(function (id) { el(id).value = DEFAULTS[id]; });
+  CHECKS.forEach(function (id) { el(id).checked = DEFAULTS[id]; });
+  syncSkinControls();
+  saveSettings();
+  setStatus("Settings restored to defaults.");
 }
 
 function restoreSettings() {
@@ -74,6 +86,7 @@ async function onGenerate() {
 }
 
 el("go").addEventListener("click", onGenerate);
+el("reset").addEventListener("click", resetSettings);
 el("skin").addEventListener("change", syncSkinControls);
 restoreSettings();
 syncSkinControls();
