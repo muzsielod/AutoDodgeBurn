@@ -1,0 +1,87 @@
+# Auto Dodge & Burn (Photoshop plugin)
+
+A one-click, non-destructive dodge & burn for portraits, in the spirit of Retouch4me's Dodge & Burn.
+It looks at the skin, finds tones that are darker or brighter than their surroundings (under-eye
+shadows, uneven patches, shiny spots, bumps) and writes the correction as two gray **Soft Light**
+layers (Dodge and Burn) inside a group. You can lower their opacity, paint on their masks or delete them.
+
+Requires desktop Photoshop 24.2 (2023) or newer on Windows or macOS. UXP plugins do not run in
+Photoshop on the iPad or in the web version.
+
+## Install
+
+**Option A - UXP Developer Tool (most reliable)**
+1. Install the "UXP Developer Tool" from the Creative Cloud app, start Photoshop, then start the tool.
+2. Click *Add Plugin* and choose `manifest.json` from this folder.
+3. Click the "..." menu on the plugin row and choose *Load*.
+   (Loaded this way, it stays until Photoshop closes. To keep it, choose *Package* in the same menu
+   and double-click the `.ccx` it creates.)
+
+**Option B - the prebuilt `AutoDodgeBurn.ccx`**
+Double-click it; Creative Cloud will offer to install it (choose "Install locally" when it warns that the
+plugin is unverified). If that does not work, use option A.
+
+Then open **Plugins > Auto Dodge & Burn**.
+
+## Use
+
+1. Open an RGB photo (8 or 16 bits per channel).
+2. For the best result, select the skin first (Select Subject, Quick Selection, or
+   Select > Color Range > Skin Tones). Without a selection the plugin finds skin tones by color.
+3. Click **Generate dodge & burn**.
+4. Compare with the group's eye icon. Lower the group's opacity if it is too strong.
+
+Running it again hides the previous result and makes a new one. Each run is a single undo step.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| Strength | How far tones are pulled toward an even look. |
+| Dodge / Burn | Scale the lightening and the darkening separately (for example, dodge only to lift shadows). |
+| Volume size | Size of the unevenness to fix, relative to the subject. Lower for small faces and group shots. |
+| Protect detail | Higher keeps more of the natural shading and form; lower evens out more. |
+| Use the selection | Limits the effect to the active selection (feathered a little). |
+| Limit to skin tones | Ignores hair, clothes and background that are not skin-colored. Tolerance widens or narrows it. |
+| Separate layers | Dodge and Burn on two layers, or one combined "Dodge & Burn" layer. |
+
+## How it works (and how it differs from Retouch4me)
+
+Retouch4me's plugin uses a trained neural network that recognises faces and knows what a retoucher
+would do. This plugin has no such model; it uses a classical image-processing recipe:
+
+1. Blur the luminance lightly to drop pores and hair strands.
+2. Estimate what each pixel "should" be if the skin were even: an average over nearby flat pixels of
+   similar tone. Steep edges (eyes, lips, brows, hairline) are kept out of the average, so they get no halos.
+3. Dodge where the real tone is darker than that, burn where it is brighter. Large deviations are
+   treated as real features and left alone.
+4. Convert the corrections into 50%-gray Soft Light maps (the exact gray for each pixel is solved from
+   the Soft Light formula, so the change is even in shadows and highlights).
+
+The maps are smooth, so skin texture is never touched. The analysis runs on a copy reduced to 1600 px
+on the long side and the maps are scaled back up to full size, which keeps it fast on large files.
+
+Expect something more modest and less "semantic" than the AI version: it cannot tell an under-eye bag
+from a cheek, only that a patch is darker than its surroundings.
+
+## Limits
+
+- RGB, 8 or 16 bits per channel. CMYK, Lab, grayscale and 32-bit documents are refused.
+- It analyses the merged view of all visible layers.
+- Skin detection by color can pick up hair or warm backgrounds; use a selection when that happens.
+
+## Status
+
+The algorithm was tested on a real portrait and on synthetic cases (edges stay untouched, fine texture is
+preserved, a selection confines the effect, Soft Light inversion is exact). The Photoshop-facing code was
+tested against a mock of the UXP API built from Adobe's documentation. It has **not** been run in a real
+copy of Photoshop yet, so if something fails, open the UXP Developer Tool log (*Debug*) and note the error.
+
+Tests (Node 18 or newer, from the source zip): `node tests/test_core.js`, `node tests/test_glue.js`,
+`node tests/test_ui.js`.
+
+## Files
+
+- `manifest.json`, `index.html`, `index.js` - the panel
+- `src/generate.js` - everything that talks to Photoshop
+- `src/dodgeburn.js` - the algorithm (plain JavaScript, no Photoshop dependency)

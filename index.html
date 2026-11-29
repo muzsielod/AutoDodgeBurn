@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { padding: 12px; font-size: 12px; color: var(--uxp-host-text-color); }
+    .row { margin-bottom: 12px; }
+    .hint { margin: 2px 0 0 0; font-size: 11px; opacity: 0.65; }
+    .group { margin: 16px 0 8px 0; font-weight: 600; }
+    sp-slider { width: 100%; }
+    #go { width: 100%; margin-top: 6px; }
+    #status { min-height: 32px; margin-top: 12px; line-height: 1.4; }
+    #status.error { color: #e34850; }
+    .note { margin-top: 14px; font-size: 11px; line-height: 1.4; opacity: 0.65; }
+  </style>
+</head>
+<body>
+  <div class="row">
+    <sp-slider id="strength" min="0" max="100" value="80" show-value="true">
+      <sp-label slot="label">Strength</sp-label>
+    </sp-slider>
+  </div>
+  <div class="row">
+    <sp-slider id="dodge" min="0" max="100" value="100" show-value="true">
+      <sp-label slot="label">Dodge (lighten dark areas)</sp-label>
+    </sp-slider>
+  </div>
+  <div class="row">
+    <sp-slider id="burn" min="0" max="100" value="100" show-value="true">
+      <sp-label slot="label">Burn (darken bright areas)</sp-label>
+    </sp-slider>
+  </div>
+  <div class="row">
+    <sp-slider id="volume" min="0" max="100" value="30" show-value="true">
+      <sp-label slot="label">Volume size</sp-label>
+    </sp-slider>
+    <div class="hint">Size of the unevenness to fix. Go lower for small faces and group shots.</div>
+  </div>
+  <div class="row">
+    <sp-slider id="protect" min="0" max="100" value="50" show-value="true">
+      <sp-label slot="label">Protect detail</sp-label>
+    </sp-slider>
+    <div class="hint">Higher keeps more of the natural shading.</div>
+  </div>
+
+  <div class="group">Where to apply</div>
+  <div class="row">
+    <sp-checkbox id="useSelection" checked="true">Use the selection if there is one</sp-checkbox>
+  </div>
+  <div class="row">
+    <sp-checkbox id="skin" checked="true">Limit to skin tones</sp-checkbox>
+    <sp-slider id="skinTolerance" min="0" max="100" value="50" show-value="true">
+      <sp-label slot="label">Skin tolerance</sp-label>
+    </sp-slider>
+  </div>
+
+  <div class="group">Result</div>
+  <div class="row">
+    <sp-checkbox id="separateLayers" checked="true">Dodge and burn on separate layers</sp-checkbox>
+  </div>
+
+  <sp-button id="go" variant="cta">Generate dodge &amp; burn</sp-button>
+  <div id="status" role="status"></div>
+
+  <div class="note">
+    Creates Soft Light layers in an "Auto Dodge &amp; Burn" group, based on everything that is visible.
+    Lower the group's opacity or paint on a mask to refine. For the best result, select the skin first.
+  </div>
+
+  <script src="index.js"></script>
+</body>
+</html>
