@@ -72,13 +72,19 @@ from a cheek, only that a patch is darker than its surroundings.
 
 ## Status
 
-The algorithm was tested on a real portrait and on synthetic cases (edges stay untouched, fine texture is
-preserved, a selection confines the effect, Soft Light inversion is exact). The Photoshop-facing code was
-tested against a mock of the UXP API built from Adobe's documentation. It has **not** been run in a real
-copy of Photoshop yet, so if something fails, open the UXP Developer Tool log (*Debug*) and note the error.
+The repository includes synthetic tests for tonal correction, edge protection, texture preservation,
+selection boundaries, Soft Light inversion, large-image processing, Photoshop API glue, and panel wiring.
+The Photoshop-facing tests use a mock of the UXP API; they do not replace testing inside Photoshop.
+The plugin has **not yet been validated in a real Photoshop 2026 session**. Do not treat synthetic tests
+as proof of natural-looking results on varied portraits.
 
-Tests (Node 18 or newer, from the source zip): `node tests/test_core.js`, `node tests/test_glue.js`,
-`node tests/test_ui.js`.
+Tests (Node 20 recommended; run from the repository root):
+```powershell
+node tests/test_core.js
+node tests/test_glue.js
+node tests/test_ui.js
+```
+A GitHub Actions workflow runs the same commands on Windows and Ubuntu.
 
 ## Files
 
