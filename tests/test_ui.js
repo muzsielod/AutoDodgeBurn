@@ -1,7 +1,7 @@
 "use strict";
 // Smoke test for the panel wiring (index.html ids <-> index.js) with a tiny fake DOM.
 const fs = require("fs"), path = require("path"), assert = require("assert"), Module = require("module");
-const root = path.join(__dirname, "..", "AutoDodgeBurn");
+const root = path.join(__dirname, "..");
 const html = fs.readFileSync(path.join(root, "index.html"), "utf8");
 const ids = [...html.matchAll(/id="([^"]+)"/g)].map(m => m[1]);
 const needed = ["strength", "dodge", "burn", "volume", "protect", "skinTolerance", "useSelection", "skin", "separateLayers", "go", "status"];
