@@ -31,9 +31,9 @@ assert(setupArg.panels[manifest.entrypoints[0].id], "panel id in entrypoints.set
 (async () => {
   assert.strictEqual(els.skinTolerance.disabled, false);
   // Reset restores every control to the documented initial defaults and persists them.
-  els.strength.value = "12"; els.dodge.value = "23"; els.burn.value = "34";
-  els.volume.value = "45"; els.protect.value = "56"; els.skinTolerance.value = "67";
-  els.useSelection.checked = false; els.skin.checked = false; els.separateLayers.checked = false;
+  document.getElementById("strength").value = "12"; document.getElementById("dodge").value = "23"; document.getElementById("burn").value = "34";
+  document.getElementById("volume").value = "45"; document.getElementById("protect").value = "56"; document.getElementById("skinTolerance").value = "67";
+  document.getElementById("useSelection").checked = false; document.getElementById("skin").checked = false; document.getElementById("separateLayers").checked = false;
   handlers.reset.click();
   assert.deepStrictEqual([els.strength.value, els.dodge.value, els.burn.value, els.volume.value, els.protect.value, els.skinTolerance.value], [80, 100, 100, 30, 50, 50]);
   assert.deepStrictEqual([els.useSelection.checked, els.skin.checked, els.separateLayers.checked], [true, true, true]);
