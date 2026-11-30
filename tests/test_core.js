@@ -92,6 +92,30 @@ test("selection mask confines the effect", () => {
   assert(outside < 1e-7, "outside selection must be neutral, got " + outside);
 });
 
+test("skin mask is re-applied after correction smoothing", () => {
+  const w = 240, h = 160, rgb = new Uint8Array(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const k = 0.72 + 0.06 * Math.sin((x + y * 0.3) / 17) + 0.03 * Math.cos(y / 11);
+    const skin = x < w / 2;
+    const o = (y * w + x) * 3;
+    // Similar luminance on both sides, but clearly different chroma: warm skin vs cool background.
+    rgb[o] = Math.round((skin ? 226 : 190) * k);
+    rgb[o + 1] = Math.round((skin ? 180 : 195) * k);
+    rgb[o + 2] = Math.round((skin ? 150 : 220) * k);
+  }
+  const r = core.analyze(rgb, w, h, 3, {
+    strength: 100, volume: 100, protect: 70, skin: true, skinTolerance: 100, debug: true
+  });
+  let inside = 0, outside = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.abs(r.debug.delta[y * w + x]);
+    if (x < w / 2 - 12) inside = Math.max(inside, d);
+    if (x >= w / 2) outside = Math.max(outside, d);
+  }
+  assert(inside > 0.001, "fixture must produce a correction inside the skin area, got " + inside);
+  assert(outside < 1e-8, "corrections must not spill onto non-skin pixels, got " + outside);
+});
+
 test("RGBA input (stride 4) gives the same result as RGB", () => {
   const im = skinImage(80, 60, (x, y) => 0.75 + 0.05 * Math.sin(x / 9) * Math.cos(y / 7));
   const rgba = new Uint8Array(80 * 60 * 4); for (let i = 0; i < 80 * 60; i++) { rgba[i * 4] = im.rgb[i * 3]; rgba[i * 4 + 1] = im.rgb[i * 3 + 1]; rgba[i * 4 + 2] = im.rgb[i * 3 + 2]; rgba[i * 4 + 3] = 255; }
