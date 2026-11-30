@@ -85,6 +85,27 @@ test("uneven patches are reduced without flattening a broad tonal gradient", () 
     `correction should not flatten the broad gradient; change ${gradientChange.toFixed(4)}`);
 });
 
+test("correction smoothing does not bleed across a strong tonal boundary", () => {
+  const w = 240, h = 160;
+  const im = skinImage(w, h, (x, y) => {
+    if (x >= 120) return 0.90;
+    const patch = -0.055 * Math.exp(-((x - 105) ** 2 + (y - 80) ** 2) / (2 * 8 * 8));
+    return 0.72 + patch;
+  });
+  const r = core.analyze(im.rgb, w, h, 3, {
+    strength: 100, volume: 100, protect: 70, skin: true, debug: true
+  });
+  let patchCorrection = 0, farSideCorrection = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.abs(r.debug.delta[y * w + x]);
+    if (x >= 96 && x <= 114 && y >= 68 && y <= 92) patchCorrection = Math.max(patchCorrection, d);
+    if (x >= 120) farSideCorrection = Math.max(farSideCorrection, d);
+  }
+  assert(patchCorrection > 0.001, "fixture must produce a correction near the boundary");
+  assert(farSideCorrection < 0.001,
+    "correction must not cross the strong tonal boundary, got " + farSideCorrection);
+});
+
 test("a sharp edge is left alone (no halo)", () => {
   const im = skinImage(200, 120, x => (x < 100 ? 0.55 : 0.95));
   const r = core.analyze(im.rgb, 200, 120, 3, { strength: 100, debug: true });
