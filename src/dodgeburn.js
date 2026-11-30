@@ -458,5 +458,6 @@ module.exports = {
   upsampleStripRGB: upsampleStripRGB,
   softLightForward: softLightForward,   // exposed for tests
   grayForDelta: grayForDelta,
-  gaussianBlur: gaussianBlur
+  gaussianBlur: gaussianBlur,
+  edgeAwareBlur: edgeAwareBlur   // exposed for focused regression tests
 };
