@@ -106,6 +106,74 @@ function gaussianBlur(src, dst, w, h, sigma, ws) {
   boxBlur(dst, dst, w, h, radii[2], ws);
 }
 
+/*
+ * Edge-aware, separable smoothing for the final correction map.
+ * Spatial weights soften the correction locally; range weights from the source luminance
+ * prevent the smoothing pass from averaging corrections through a strong tonal boundary.
+ * The two 1D passes keep the cost bounded and reuse the existing workspace buffer.
+ */
+function edgeAwareBlur(src, guide, dst, w, h, sigmaSpace, sigmaRange, ws) {
+  if (sigmaSpace < 0.4) { if (src !== dst) dst.set(src); return; }
+
+  const radius = Math.max(1, Math.min(18, Math.ceil(2 * sigmaSpace)));
+  const spatial = new Float32Array(radius + 1);
+  const invSpatial = 1 / Math.max(0.4, sigmaSpace);
+  for (let d = 0; d <= radius; d++) {
+    const q = d * invSpatial;
+    spatial[d] = Math.exp(-0.5 * q * q);
+  }
+
+  const range = new Float32Array(1025);
+  for (let i = 0; i < range.length; i++) {
+    const q = i / 256;
+    range[i] = Math.exp(-0.5 * q * q);
+  }
+  const invRange = 256 / Math.max(0.001, sigmaRange);
+
+  // Horizontal pass: read src completely before the vertical pass can overwrite dst.
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = row + x;
+      const center = guide[i];
+      let sum = src[i], total = 1; // the center sample always has unit weight
+      const x0 = Math.max(0, x - radius);
+      const x1 = Math.min(w - 1, x + radius);
+      for (let xx = x0; xx <= x1; xx++) {
+        if (xx === x) continue;
+        const j = row + xx;
+        const delta = Math.abs(guide[j] - center) * invRange;
+        const ri = delta >= 1024 ? 1024 : delta | 0;
+        const weight = spatial[Math.abs(xx - x)] * range[ri];
+        sum += src[j] * weight;
+        total += weight;
+      }
+      ws.tmp[i] = sum / total;
+    }
+  }
+
+  // Vertical pass uses the same guide and workspace; normalize at image borders.
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - radius);
+    const y1 = Math.min(h - 1, y + radius);
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const center = guide[i];
+      let sum = ws.tmp[i], total = 1;
+      for (let yy = y0; yy <= y1; yy++) {
+        if (yy === y) continue;
+        const j = yy * w + x;
+        const delta = Math.abs(guide[j] - center) * invRange;
+        const ri = delta >= 1024 ? 1024 : delta | 0;
+        const weight = spatial[Math.abs(yy - y)] * range[ri];
+        sum += ws.tmp[j] * weight;
+        total += weight;
+      }
+      dst[i] = sum / total;
+    }
+  }
+}
+
 /* ---------- skin likelihood (soft window in YCbCr chroma) ---------- */
 
 function trapezoid(x, lo, hi, margin) {
@@ -312,7 +380,11 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     if (weight) d *= weight[i];
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
-  gaussianBlur(dmap, dmap, w, h, Math.max(1, SMOOTH_FRACTION * long), ws);   // no seams where the gating switches
+  edgeAwareBlur(dmap, Lm, dmap, w, h,
+    Math.max(1, SMOOTH_FRACTION * long), tau, ws);   // soften locally without crossing tonal boundaries
+  // Reapply the local flatness gate as well: the blur must not carry a correction back onto
+  // a protected edge or structured feature after the per-pixel correction stage.
+  for (let i = 0; i < n; i++) dmap[i] *= flatW[i];
   // Smoothing can carry corrections across the skin and selection boundaries. Reapply the
   // original per-pixel gates after smoothing: skin likelihood stays feathered, while a selection
   // remains exact so pixels outside it stay neutral.
@@ -386,5 +458,6 @@ module.exports = {
   upsampleStripRGB: upsampleStripRGB,
   softLightForward: softLightForward,   // exposed for tests
   grayForDelta: grayForDelta,
-  gaussianBlur: gaussianBlur
+  gaussianBlur: gaussianBlur,
+  edgeAwareBlur: edgeAwareBlur   // exposed for focused regression tests
 };

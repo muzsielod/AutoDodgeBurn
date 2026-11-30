@@ -64,6 +64,98 @@ test("smooth blobs are reduced, nothing else is invented", () => {
   assert(now < before * 0.75, `error ${before.toFixed(4)} -> ${now.toFixed(4)}`);
 });
 
+test("uneven patches are reduced without flattening a broad tonal gradient", () => {
+  const w = 220, h = 160;
+  const baseline = skinImage(w, h, (x, y) => 0.58 + 0.20 * x / (w - 1) + 0.025 * Math.sin(y / 65));
+  const uneven = skinImage(w, h, (x, y) => {
+    const patch = 0.045 * Math.exp(-((x - 76) ** 2 + (y - 82) ** 2) / (2 * 10 * 10))
+      - 0.035 * Math.exp(-((x - 158) ** 2 + (y - 72) ** 2) / (2 * 12 * 12));
+    return 0.58 + 0.20 * x / (w - 1) + 0.025 * Math.sin(y / 65) + patch;
+  });
+  const r = core.analyze(uneven.rgb, w, h, 3, {
+    strength: 100, volume: 60, protect: 45, skin: true
+  });
+  const after = applyMaps(r, uneven.lum);
+  const beforeError = rms(uneven.lum, baseline.lum);
+  const afterError = rms(after, baseline.lum);
+  assert(afterError < beforeError * 0.8,
+    `unevenness reduction ${beforeError.toFixed(4)} -> ${afterError.toFixed(4)}`);
+  const gradientChange = rms(after, uneven.lum);
+  assert(gradientChange < 0.025,
+    `correction should not flatten the broad gradient; change ${gradientChange.toFixed(4)}`);
+});
+
+test("edge-aware smoothing keeps correction values on their tonal side of an edge", () => {
+  const w = 80, h = 48, n = w * h;
+  const correction = new Float32Array(n);
+  const guide = new Float32Array(n);
+  const output = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    guide[i] = x < 40 ? 0.35 : 0.78;
+    if (x < 40) {
+      correction[i] = 0.12 * Math.exp(-((x - 37) ** 2 + (y - 24) ** 2) / (2 * 4 * 4));
+    }
+  }
+  const ws = { tmp: new Float32Array(n), acc: new Float64Array(w) };
+  core.edgeAwareBlur(correction, guide, output, w, h, 4, 0.06, ws);
+  let retained = 0, leaked = 0;
+  for (let y = 12; y <= 36; y++) for (let x = 34; x <= 47; x++) {
+    const v = output[y * w + x];
+    if (x < 40) retained = Math.max(retained, v);
+    else leaked = Math.max(leaked, v);
+  }
+  assert(retained > 0.07, "correction should remain supported on the original tonal side, got " + retained);
+  assert(leaked < 0.0001, "correction must not blur through the tonal edge, got " + leaked);
+});
+
+test("edge-aware smoothing respects an angled tonal boundary", () => {
+  const w = 120, h = 80, n = w * h;
+  const correction = new Float32Array(n);
+  const guide = new Float32Array(n);
+  const output = new Float32Array(n);
+  const isLeft = (x, y) => x < 55 + 0.45 * (y - 40);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const left = isLeft(x, y);
+    guide[i] = left ? 0.35 : 0.78;
+    if (left) {
+      correction[i] = 0.12 * Math.exp(-((x - 52) ** 2 + (y - 40) ** 2) / (2 * 5 * 5));
+    }
+  }
+  const ws = { tmp: new Float32Array(n), acc: new Float64Array(w) };
+  core.edgeAwareBlur(correction, guide, output, w, h, 4, 0.06, ws);
+  let retained = 0, leaked = 0;
+  for (let y = 15; y < 65; y++) for (let x = 40; x < 85; x++) {
+    const v = output[y * w + x];
+    if (isLeft(x, y)) retained = Math.max(retained, v);
+    else leaked = Math.max(leaked, v);
+  }
+  assert(retained > 0.08, "correction should remain supported on the original side, got " + retained);
+  assert(leaked < 0.0002, "correction must not blur through an angled tonal edge, got " + leaked);
+});
+
+test("correction smoothing does not bleed across a strong tonal boundary", () => {
+  const w = 240, h = 160;
+  const im = skinImage(w, h, (x, y) => {
+    if (x >= 120) return 0.90;
+    const patch = -0.075 * Math.exp(-((x - 102) ** 2 + (y - 80) ** 2) / (2 * 14 * 14));
+    return 0.72 + patch;
+  });
+  const r = core.analyze(im.rgb, w, h, 3, {
+    strength: 100, volume: 100, protect: 70, skin: true, debug: true
+  });
+  let patchCorrection = 0, farSideCorrection = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const d = Math.abs(r.debug.delta[y * w + x]);
+    if (x >= 88 && x <= 114 && y >= 64 && y <= 96) patchCorrection = Math.max(patchCorrection, d);
+    if (x >= 120) farSideCorrection = Math.max(farSideCorrection, d);
+  }
+  assert(patchCorrection > 0.001, "fixture must produce a correction near the boundary");
+  assert(farSideCorrection < 0.003,
+    "correction must remain negligible across the strong tonal boundary, got " + farSideCorrection);
+});
+
 test("a sharp edge is left alone (no halo)", () => {
   const im = skinImage(200, 120, x => (x < 100 ? 0.55 : 0.95));
   const r = core.analyze(im.rgb, 200, 120, 3, { strength: 100, debug: true });
