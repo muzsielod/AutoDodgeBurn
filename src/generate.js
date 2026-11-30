@@ -25,6 +25,12 @@ class UserError extends Error {}
 
 function pause() { return new Promise(function (resolve) { setTimeout(resolve, 0); }); }
 
+/* Dispose Photoshop-owned image data without masking the original operation error. */
+function disposeImageData(imageData) {
+  if (!imageData) return;
+  try { imageData.dispose(); } catch (e) { console.warn("Auto Dodge & Burn: image-data cleanup failed.", e); }
+}
+
 function checkDocument(doc) {
   if (!/rgb/i.test(String(doc.mode))) {
     throw new UserError("This document is not in RGB mode. Use Image > Mode > RGB Color first.");
@@ -141,6 +147,7 @@ async function run(doc, params, ctx, say) {
   let img = null;
   let selectionMask = null;
   let data = null;
+  let readSucceeded = false;
   try {
     const res = await imaging.getPixels({
       documentID: doc.id,
@@ -157,22 +164,41 @@ async function run(doc, params, ctx, say) {
     if (params.useSelection !== false && hasSelection(doc)) {
       selectionMask = await readSelectionMask(doc, fw, fh, img.width, img.height);
     }
+    readSucceeded = true;
   } finally {
-    previous.forEach(function (l, i) { l.visible = wasVisible[i]; });
+    let visibilityRestored = false;
+    try {
+      previous.forEach(function (l, i) { l.visible = wasVisible[i]; });
+      visibilityRestored = true;
+    } finally {
+      if (!readSucceeded || !visibilityRestored) {
+        disposeImageData(img);
+        img = null;
+        data = null;
+      }
+    }
   }
-  alive();
 
   const lw = img.width;
   const lh = img.height;
   const stride = img.components;
   const profile = String(img.colorProfile || "").replace(/\s*\((?:linear)[^)]*\)\s*$/i, "");
 
-  say("Finding uneven tones...");
-  progress(0.15, "Finding uneven tones");
-  await pause();
-  const maps = algo.analyze(data, lw, lh, stride, Object.assign({}, params, { mask: selectionMask }));
-  img.dispose();
-  data = null;
+  let maps;
+  try {
+    alive();
+    say("Finding uneven tones...");
+    progress(0.15, "Finding uneven tones");
+    await pause();
+    alive();
+    maps = algo.analyze(data, lw, lh, stride, Object.assign({}, params, { mask: selectionMask }));
+  } finally {
+    // Photoshop image data is host-owned and can be large. Release it even when
+    // analysis throws or the operation is cancelled before analysis starts.
+    disposeImageData(img);
+    img = null;
+    data = null;
+  }
   alive();
 
   if (maps.empty) {
