@@ -313,6 +313,9 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
   gaussianBlur(dmap, dmap, w, h, Math.max(1, SMOOTH_FRACTION * long), ws);   // no seams where the gating switches
+  // Reapply the local flatness gate as well: the blur must not carry a correction back onto
+  // a protected edge or structured feature after the per-pixel correction stage.
+  for (let i = 0; i < n; i++) dmap[i] *= flatW[i];
   // Smoothing can carry corrections across the skin and selection boundaries. Reapply the
   // original per-pixel gates after smoothing: skin likelihood stays feathered, while a selection
   // remains exact so pixels outside it stay neutral.
