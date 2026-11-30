@@ -94,7 +94,7 @@ test("edge-aware smoothing keeps correction values on their tonal side of an edg
     const i = y * w + x;
     guide[i] = x < 40 ? 0.35 : 0.78;
     if (x < 40) {
-      correction[i] = 0.08 * Math.exp(-((x - 37) ** 2 + (y - 24) ** 2) / (2 * 4 * 4));
+      correction[i] = 0.12 * Math.exp(-((x - 37) ** 2 + (y - 24) ** 2) / (2 * 4 * 4));
     }
   }
   const ws = { tmp: new Float32Array(n), acc: new Float64Array(w) };
@@ -105,7 +105,7 @@ test("edge-aware smoothing keeps correction values on their tonal side of an edg
     if (x < 40) retained = Math.max(retained, v);
     else leaked = Math.max(leaked, v);
   }
-  assert(retained > 0.05, "correction should remain supported on the original tonal side, got " + retained);
+  assert(retained > 0.07, "correction should remain supported on the original tonal side, got " + retained);
   assert(leaked < 0.0001, "correction must not blur through the tonal edge, got " + leaked);
 });
 
