@@ -85,6 +85,30 @@ test("uneven patches are reduced without flattening a broad tonal gradient", () 
     `correction should not flatten the broad gradient; change ${gradientChange.toFixed(4)}`);
 });
 
+test("edge-aware smoothing keeps correction values on their tonal side of an edge", () => {
+  const w = 80, h = 48, n = w * h;
+  const correction = new Float32Array(n);
+  const guide = new Float32Array(n);
+  const output = new Float32Array(n);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    guide[i] = x < 40 ? 0.35 : 0.78;
+    if (x < 40) {
+      correction[i] = 0.08 * Math.exp(-((x - 37) ** 2 + (y - 24) ** 2) / (2 * 4 * 4));
+    }
+  }
+  const ws = { tmp: new Float32Array(n), acc: new Float64Array(w) };
+  core.edgeAwareBlur(correction, guide, output, w, h, 4, 0.06, ws);
+  let retained = 0, leaked = 0;
+  for (let y = 12; y <= 36; y++) for (let x = 34; x <= 47; x++) {
+    const v = output[y * w + x];
+    if (x < 40) retained = Math.max(retained, v);
+    else leaked = Math.max(leaked, v);
+  }
+  assert(retained > 0.05, "correction should remain supported on the original tonal side, got " + retained);
+  assert(leaked < 0.0001, "correction must not blur through the tonal edge, got " + leaked);
+});
+
 test("correction smoothing does not bleed across a strong tonal boundary", () => {
   const w = 240, h = 160;
   const im = skinImage(w, h, (x, y) => {
