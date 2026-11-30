@@ -313,8 +313,10 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
   gaussianBlur(dmap, dmap, w, h, Math.max(1, SMOOTH_FRACTION * long), ws);   // no seams where the gating switches
-  // Smoothing the correction map can carry values across a hard selection boundary.
-  // Reapply the original mask after smoothing so pixels outside the selection remain neutral.
+  // Smoothing can carry corrections across the skin and selection boundaries. Reapply the
+  // original per-pixel gates after smoothing: skin likelihood stays feathered, while a selection
+  // remains exact so pixels outside it stay neutral.
+  if (skin) for (let i = 0; i < n; i++) dmap[i] *= skin[i];
   if (ext) for (let i = 0; i < n; i++) dmap[i] *= Math.max(0, Math.min(1, ext[i]));
 
   // 5. express as Soft Light grays
