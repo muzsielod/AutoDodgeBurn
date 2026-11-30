@@ -64,6 +64,27 @@ test("smooth blobs are reduced, nothing else is invented", () => {
   assert(now < before * 0.75, `error ${before.toFixed(4)} -> ${now.toFixed(4)}`);
 });
 
+test("uneven patches are reduced without flattening a broad tonal gradient", () => {
+  const w = 220, h = 160;
+  const baseline = skinImage(w, h, (x, y) => 0.58 + 0.20 * x / (w - 1) + 0.025 * Math.sin(y / 65));
+  const uneven = skinImage(w, h, (x, y) => {
+    const patch = 0.045 * Math.exp(-((x - 76) ** 2 + (y - 82) ** 2) / (2 * 10 * 10))
+      - 0.035 * Math.exp(-((x - 158) ** 2 + (y - 72) ** 2) / (2 * 12 * 12));
+    return 0.58 + 0.20 * x / (w - 1) + 0.025 * Math.sin(y / 65) + patch;
+  });
+  const r = core.analyze(uneven.rgb, w, h, 3, {
+    strength: 100, volume: 60, protect: 45, skin: true
+  });
+  const after = applyMaps(r, uneven.lum);
+  const beforeError = rms(uneven.lum, baseline.lum);
+  const afterError = rms(after, baseline.lum);
+  assert(afterError < beforeError * 0.8,
+    `unevenness reduction ${beforeError.toFixed(4)} -> ${afterError.toFixed(4)}`);
+  const gradientChange = rms(after, uneven.lum);
+  assert(gradientChange < 0.025,
+    `correction should not flatten the broad gradient; change ${gradientChange.toFixed(4)}`);
+});
+
 test("a sharp edge is left alone (no halo)", () => {
   const im = skinImage(200, 120, x => (x < 100 ? 0.55 : 0.95));
   const r = core.analyze(im.rgb, 200, 120, 3, { strength: 100, debug: true });
