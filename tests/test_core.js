@@ -109,6 +109,32 @@ test("edge-aware smoothing keeps correction values on their tonal side of an edg
   assert(leaked < 0.0001, "correction must not blur through the tonal edge, got " + leaked);
 });
 
+test("edge-aware smoothing respects an angled tonal boundary", () => {
+  const w = 120, h = 80, n = w * h;
+  const correction = new Float32Array(n);
+  const guide = new Float32Array(n);
+  const output = new Float32Array(n);
+  const isLeft = (x, y) => x < 55 + 0.45 * (y - 40);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    const left = isLeft(x, y);
+    guide[i] = left ? 0.35 : 0.78;
+    if (left) {
+      correction[i] = 0.12 * Math.exp(-((x - 52) ** 2 + (y - 40) ** 2) / (2 * 5 * 5));
+    }
+  }
+  const ws = { tmp: new Float32Array(n), acc: new Float64Array(w) };
+  core.edgeAwareBlur(correction, guide, output, w, h, 4, 0.06, ws);
+  let retained = 0, leaked = 0;
+  for (let y = 15; y < 65; y++) for (let x = 40; x < 85; x++) {
+    const v = output[y * w + x];
+    if (isLeft(x, y)) retained = Math.max(retained, v);
+    else leaked = Math.max(leaked, v);
+  }
+  assert(retained > 0.08, "correction should remain supported on the original side, got " + retained);
+  assert(leaked < 0.0002, "correction must not blur through an angled tonal edge, got " + leaked);
+});
+
 test("correction smoothing does not bleed across a strong tonal boundary", () => {
   const w = 240, h = 160;
   const im = skinImage(w, h, (x, y) => {
