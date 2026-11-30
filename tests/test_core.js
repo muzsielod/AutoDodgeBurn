@@ -89,7 +89,7 @@ test("correction smoothing does not bleed across a strong tonal boundary", () =>
   const w = 240, h = 160;
   const im = skinImage(w, h, (x, y) => {
     if (x >= 120) return 0.90;
-    const patch = -0.055 * Math.exp(-((x - 105) ** 2 + (y - 80) ** 2) / (2 * 8 * 8));
+    const patch = -0.075 * Math.exp(-((x - 102) ** 2 + (y - 80) ** 2) / (2 * 14 * 14));
     return 0.72 + patch;
   });
   const r = core.analyze(im.rgb, w, h, 3, {
@@ -98,7 +98,7 @@ test("correction smoothing does not bleed across a strong tonal boundary", () =>
   let patchCorrection = 0, farSideCorrection = 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const d = Math.abs(r.debug.delta[y * w + x]);
-    if (x >= 96 && x <= 114 && y >= 68 && y <= 92) patchCorrection = Math.max(patchCorrection, d);
+    if (x >= 88 && x <= 114 && y >= 64 && y <= 96) patchCorrection = Math.max(patchCorrection, d);
     if (x >= 120) farSideCorrection = Math.max(farSideCorrection, d);
   }
   assert(patchCorrection > 0.001, "fixture must produce a correction near the boundary");
