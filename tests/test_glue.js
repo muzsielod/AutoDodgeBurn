@@ -170,6 +170,35 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
     assert.strictEqual(old.visible, true);
   });
 
+  await test("invalid pixel buffer is disposed before the error is propagated", async () => {
+    newWorld(); world.doc = makeDoc(600, 400); world.image = () => new Uint8Array(1);
+    const old = { id: 50, name: GROUP_NAME, visible: true }; world.doc.layers = [old];
+    await assert.rejects(() => generate(P, {}), /unexpected size/i);
+    assert(world.events.some(e => e[0] === "dispose"), "pixel image data must be disposed");
+    assert.strictEqual(old.visible, true);
+    assert.deepStrictEqual(world.events.filter(e => e[0] === "resumeHistory"), [["resumeHistory", false]]);
+  });
+
+  await test("pixel buffer is disposed when the selection cannot be read", async () => {
+    newWorld(); world.doc = makeDoc(800, 400, { selection: { bounds: { left: 0, top: 0, right: 400, bottom: 400 } } });
+    world.failGetSelection = true;
+    await assert.rejects(() => generate(P, {}), e => e instanceof UserError && /no changes were made/i.test(e.message));
+    assert(world.events.some(e => e[0] === "dispose"), "source pixel image data must be disposed after selection failure");
+  });
+
+  await test("pixel buffer is disposed when core analysis throws", async () => {
+    newWorld(); world.doc = makeDoc(600, 400);
+    const algo = require("../src/dodgeburn.js");
+    const originalAnalyze = algo.analyze;
+    algo.analyze = () => { throw new Error("synthetic analysis failure"); };
+    try {
+      await assert.rejects(() => generate(P, {}), /synthetic analysis failure/);
+    } finally {
+      algo.analyze = originalAnalyze;
+    }
+    assert(world.events.some(e => e[0] === "dispose"), "source pixel image data must be disposed after analysis failure");
+  });
+
   await test("non-RGB and 32-bit documents are refused politely, before Photoshop is touched", async () => {
     newWorld(); world.doc = makeDoc(600, 400, { mode: "CMYKColorMode" });
     await assert.rejects(() => generate(P, {}), e => e instanceof UserError && /RGB/.test(e.message));
