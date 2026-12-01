@@ -415,6 +415,24 @@ function analyze(rgb, w, h, stride, params, onProgress) {
   const Lm = new Float32Array(n);
   gaussianBlur(lum, Lm, w, h, fineSigma, ws);
 
+  // Estimate local high-frequency luminance energy. The correction is calculated from
+  // Lm (so pores are not directly retouched), but broad correction fields can still
+  // reduce the apparent contrast of fine detail. This local RMS estimate gently reduces
+  // correction strength where genuine high-frequency texture is present.
+  const textureEnergy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const residual = lum[i] - Lm[i];
+    textureEnergy[i] = residual * residual;
+  }
+  gaussianBlur(textureEnergy, textureEnergy, w, h, Math.max(1, 2.5 * fineSigma), ws);
+  const textureProtect = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const textureRms = Math.sqrt(Math.max(0, textureEnergy[i]));
+    // Below 0.006 luminance RMS the signal is treated as negligible; by 0.030,
+    // correction is reduced to 30% of its unprotected value.
+    textureProtect[i] = 1 - 0.7 * smoothstep(0.006, 0.03, textureRms);
+  }
+
   // 2. "flatness": 1 on smooth skin, 0 on steep edges (steepness is measured per image width,
   //    so it does not depend on the working resolution)
   const flat = new Float32Array(n);
@@ -495,6 +513,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     const q = c / tau;
     let d = c / (1 + q * q * q * q);                          // small deviations fixed; big ones (real features) left alone
     d *= strength * flatW[i] * smoothstep(0.05, 0.3, dn);     // never on steep edges / without similar flat neighbours
+    d *= textureProtect[i];
     if (weight) d *= weight[i];
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
@@ -505,7 +524,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     Math.max(1, SMOOTH_FRACTION * long), tau, ws);   // soften locally without crossing tonal boundaries
   // Reapply the local flatness gate as well: the blur must not carry a correction back onto
   // a protected edge or structured feature after the per-pixel correction stage.
-  for (let i = 0; i < n; i++) dmap[i] *= flatW[i];
+  for (let i = 0; i < n; i++) dmap[i] *= flatW[i] * textureProtect[i];
   // Smoothing can carry corrections across the skin and selection boundaries. Reapply the
   // original per-pixel gates after smoothing: skin likelihood stays feathered, while a selection
   // remains exact so pixels outside it stay neutral.
@@ -525,7 +544,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
 
   tick("Done", 1);
   const result = { width: w, height: h, dodge: dodge, burn: burn, empty: !any };
-  if (p.debug) result.debug = { lum: lum, Lm: Lm, skin: weight, delta: dmap, R: R, S: S, fineSigma: fineSigma, tau: tau, g0: g0 };
+  if (p.debug) result.debug = { lum: lum, Lm: Lm, skin: weight, delta: dmap, textureProtect: textureProtect, textureEnergy: textureEnergy, R: R, S: S, fineSigma: fineSigma, tau: tau, g0: g0 };
   return result;
 }
 
