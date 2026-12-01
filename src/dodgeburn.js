@@ -380,7 +380,10 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     if (weight) d *= weight[i];
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
-  edgeAwareBlur(dmap, Lm, dmap, w, h,
+  // Guide the final smoothing with full-resolution luminance. Lm is intentionally
+  // low-pass filtered for tone estimation; using it here can blur a real boundary enough
+  // to let correction leak onto the opposite side.
+  edgeAwareBlur(dmap, lum, dmap, w, h,
     Math.max(1, SMOOTH_FRACTION * long), tau, ws);   // soften locally without crossing tonal boundaries
   // Reapply the local flatness gate as well: the blur must not carry a correction back onto
   // a protected edge or structured feature after the per-pixel correction stage.
