@@ -358,19 +358,31 @@ function analyze(rgb, w, h, stride, params, onProgress) {
   gaussianBlur(flat, soft, w, h, Math.max(1, 2 * fineSigma), ws);
 
   // 3. evened-out target = average of similar-toned flat pixels nearby
+  // Build an edge veto from the original, unblurred luminance. Spread it over the
+  // analysis/final-smoothing footprint: otherwise the first pixel on the far side
+  // can look locally flat even though Lm still contains a mixture of both tones.
+  const rawEdges = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = o + x;
+      const gxRaw = (lum[o + (x < w - 1 ? x + 1 : x)]
+        - lum[o + (x > 0 ? x - 1 : x)]) * 0.5;
+      const gyRaw = (lum[(y < h - 1 ? y + 1 : y) * w + x]
+        - lum[(y > 0 ? y - 1 : y) * w + x]) * 0.5;
+      rawEdges[i] = Math.sqrt(gxRaw * gxRaw + gyRaw * gyRaw) * long;
+    }
+  }
+  const spreadEdges = new Float32Array(n);
+  gaussianBlur(rawEdges, spreadEdges, w, h,
+    Math.max(1, 1.5 * fineSigma, SMOOTH_FRACTION * long), ws);
+
   const flatW = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     flatW[i] = soft[i] * soft[i];
-    // The blurred analysis luminance is ideal for tone estimation, but it can soften
-    // a narrow real edge. Keep an additional full-resolution edge veto so the later
-    // spatial smoothing cannot create a correction on the opposite side of that edge.
-    const x = i % w, y = (i / w) | 0;
-    const gxRaw = (lum[y * w + (x < w - 1 ? x + 1 : x)]
-      - lum[y * w + (x > 0 ? x - 1 : x)]) * 0.5;
-    const gyRaw = (lum[(y < h - 1 ? y + 1 : y) * w + x]
-      - lum[(y > 0 ? y - 1 : y) * w + x]) * 0.5;
-    const rawEdge = Math.sqrt(gxRaw * gxRaw + gyRaw * gyRaw) * long;
-    flatW[i] *= 1 - smoothstep(g0, 2 * g0, rawEdge);
+    // This is deliberately a narrow edge neighborhood, not a global contrast
+    // penalty. It prevents Lm's edge transition from generating a false target.
+    flatW[i] *= 1 - smoothstep(0.15 * g0, 0.5 * g0, spreadEdges[i]);
   }
   const T = new Float32Array(n);
   const den = new Float32Array(n);
