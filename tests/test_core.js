@@ -184,7 +184,7 @@ test("adaptive texture protection preserves pores while correcting an equally si
   }
   assert(smoothCorrection > 0.003, "smooth tonal patch should still be corrected");
   assert(texturedCorrection < smoothCorrection * 0.8,
-    `texture-rich patch should receive gentler correction: smooth ${smoothCorrection}, textured ${texturedCorrection}`);
+    `texture-rich patch should receive gentler correction: smooth ${smoothCorrection}, textured ${texturedCorrection}, protection ${r.debug.textureProtect[80 * w + 175]}`);
   assert(r.debug.textureProtect, "debug output should expose the adaptive texture-protection map");
   let minProtection = 1;
   for (let y = 72; y <= 88; y++) for (let x = 167; x <= 183; x++) {
