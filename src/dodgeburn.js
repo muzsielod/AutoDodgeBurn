@@ -513,7 +513,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     const q = c / tau;
     let d = c / (1 + q * q * q * q);                          // small deviations fixed; big ones (real features) left alone
     d *= strength * flatW[i] * smoothstep(0.05, 0.3, dn);     // never on steep edges / without similar flat neighbours
-    d *= textureProtect[i];
+    d *= Math.sqrt(textureProtect[i]);
     if (weight) d *= weight[i];
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
@@ -524,7 +524,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     Math.max(1, SMOOTH_FRACTION * long), tau, ws);   // soften locally without crossing tonal boundaries
   // Reapply the local flatness gate as well: the blur must not carry a correction back onto
   // a protected edge or structured feature after the per-pixel correction stage.
-  for (let i = 0; i < n; i++) dmap[i] *= flatW[i] * textureProtect[i];
+  for (let i = 0; i < n; i++) dmap[i] *= flatW[i] * Math.sqrt(textureProtect[i]);
   // Smoothing can carry corrections across the skin and selection boundaries. Reapply the
   // original per-pixel gates after smoothing: skin likelihood stays feathered, while a selection
   // remains exact so pixels outside it stay neutral.
