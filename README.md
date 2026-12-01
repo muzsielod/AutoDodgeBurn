@@ -91,3 +91,13 @@ A GitHub Actions workflow runs the same commands on Windows and Ubuntu.
 - `manifest.json`, `index.html`, `index.js` - the panel
 - `src/generate.js` - everything that talks to Photoshop
 - `src/dodgeburn.js` - the algorithm (plain JavaScript, no Photoshop dependency)
+
+## Disclaimer
+
+**Development status and validation.** Auto Dodge & Burn is experimental software under active development. Its tonal analysis, skin-colour heuristics, layer generation, and Photoshop UXP integration are not comprehensively validated on real-world portraits, all supported Photoshop versions, or all Windows and macOS configurations. The current mock-based tests do not substitute for testing inside the exact Photoshop installation you use.
+
+**Image safety.** The plugin can produce unwanted, misleading, or visibly poor retouching results. It does not understand anatomy or photographic intent and may interpret natural shadows, highlights, or skin variation incorrectly. Work on a duplicate image, preserve an untouched original, inspect the generated layers and masks at full resolution, and do not rely on the output for commercial, evidentiary, identity, or other consequential purposes without independent review.
+
+**No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from its installation, use, misuse, failure, or inability to operate, including damage to computers, Photoshop installations, documents, image files, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
+
+**Reuse and licensing.** Reuse, modification, and redistribution must comply with the repository's `LICENSE` and all applicable third-party licenses and notices. Preserve required copyright and attribution notices; public availability does not waive license obligations.
