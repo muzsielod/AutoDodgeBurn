@@ -373,16 +373,37 @@ function analyze(rgb, w, h, stride, params, onProgress) {
       rawEdges[i] = Math.sqrt(gxRaw * gxRaw + gyRaw * gyRaw) * long;
     }
   }
-  const spreadEdges = new Float32Array(n);
-  gaussianBlur(rawEdges, spreadEdges, w, h,
-    Math.max(1, 1.5 * fineSigma, SMOOTH_FRACTION * long), ws);
+  // Dilate detected raw edges by the finite support of the analysis and final
+  // smoothing filters. A soft blur of the edge response alone leaves a weak tail,
+  // which can still generate a measurable correction on the opposite side.
+  const edgeRadius = Math.max(1, Math.ceil(2 * fineSigma + Math.max(1, SMOOTH_FRACTION * long)));
+  const edgeH = new Uint8Array(n);
+  const edgeGuard = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      let found = 0;
+      const x0 = Math.max(0, x - edgeRadius), x1 = Math.min(w - 1, x + edgeRadius);
+      for (let xx = x0; xx <= x1; xx++) {
+        if (rawEdges[o + xx] >= g0) { found = 1; break; }
+      }
+      edgeH[o + x] = found;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - edgeRadius), y1 = Math.min(h - 1, y + edgeRadius);
+    for (let x = 0; x < w; x++) {
+      let found = 0;
+      for (let yy = y0; yy <= y1; yy++) {
+        if (edgeH[yy * w + x]) { found = 1; break; }
+      }
+      edgeGuard[y * w + x] = found;
+    }
+  }
 
   const flatW = new Float32Array(n);
   for (let i = 0; i < n; i++) {
-    flatW[i] = soft[i] * soft[i];
-    // This is deliberately a narrow edge neighborhood, not a global contrast
-    // penalty. It prevents Lm's edge transition from generating a false target.
-    flatW[i] *= 1 - smoothstep(0.15 * g0, 0.5 * g0, spreadEdges[i]);
+    flatW[i] = edgeGuard[i] ? 0 : soft[i] * soft[i];
   }
   const T = new Float32Array(n);
   const den = new Float32Array(n);
