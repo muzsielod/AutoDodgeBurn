@@ -3,7 +3,9 @@ SPDX-License-Identifier: GPL-2.0-or-later
 This project is licensed under the GNU General Public License, version 2.0 or
 (at your option) any later version.
 
-                    GNU GENERAL PUBLIC LICENSE
+Scope note: Unless a file or directory contains a separate license or third-party notice, this license applies to the original project source code and project-authored materials. Third-party dependencies and separately licensed materials retain their own terms.
+
+GNU GENERAL PUBLIC LICENSE
                        Version 2, June 1991
 
  Copyright (C) 1989, 1991 Free Software Foundation, Inc.,
