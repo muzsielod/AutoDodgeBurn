@@ -218,6 +218,76 @@ function grayForDelta(b, d) {
   return 0.5;
 }
 
+/*
+ * Gaussian approximation whose 1D box passes stop at strong guide transitions.
+ * The tone bins already provide range weighting; this adds a spatial barrier so
+ * numerator/denominator samples cannot be averaged through a hard luminance edge.
+ * Segment bounds and prefix sums keep each pass O(width*height), independent of radius.
+ */
+function edgeAwareGaussianBlur(src, dst, guide, w, h, sigma, edgeThreshold) {
+  if (sigma < 0.4) { if (src !== dst) dst.set(src); return; }
+  const n = w * h;
+  const tmp = new Float32Array(n);
+  const prefix = new Float64Array(Math.max(w, h) + 1);
+  const starts = new Int32Array(Math.max(w, h));
+  const ends = new Int32Array(Math.max(w, h));
+  const radii = boxRadiiForGauss(sigma, 3);
+
+  for (let pass = 0; pass < 3; pass++) {
+    const r = radii[pass];
+    // Horizontal bounded box pass.
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      prefix[0] = 0;
+      for (let x = 0; x < w; x++) {
+        prefix[x + 1] = prefix[x] + src[o + x];
+        starts[x] = x > 0 && Math.abs(guide[o + x] - guide[o + x - 1]) > edgeThreshold
+          ? x : (x > 0 ? starts[x - 1] : 0);
+      }
+      let end = w - 1;
+      for (let x = w - 1; x >= 0; x--) {
+        if (x < w - 1 && Math.abs(guide[o + x + 1] - guide[o + x]) > edgeThreshold) end = x;
+        ends[x] = end;
+      }
+      for (let x = 0; x < w; x++) {
+        const a = Math.max(starts[x], x - r);
+        const b = Math.min(ends[x], x + r);
+        const leftPad = Math.max(0, r - (x - starts[x]));
+        const rightPad = Math.max(0, r - (ends[x] - x));
+        const sum = prefix[b + 1] - prefix[a]
+          + leftPad * src[o + starts[x]] + rightPad * src[o + ends[x]];
+        tmp[o + x] = sum / (2 * r + 1);
+      }
+    }
+
+    // Vertical bounded box pass.
+    for (let x = 0; x < w; x++) {
+      prefix[0] = 0;
+      for (let y = 0; y < h; y++) {
+        const i = y * w + x;
+        prefix[y + 1] = prefix[y] + tmp[i];
+        starts[y] = y > 0 && Math.abs(guide[i] - guide[i - w]) > edgeThreshold
+          ? y : (y > 0 ? starts[y - 1] : 0);
+      }
+      let end = h - 1;
+      for (let y = h - 1; y >= 0; y--) {
+        const i = y * w + x;
+        if (y < h - 1 && Math.abs(guide[i + w] - guide[i]) > edgeThreshold) end = y;
+        ends[y] = end;
+      }
+      for (let y = 0; y < h; y++) {
+        const a = Math.max(starts[y], y - r);
+        const b = Math.min(ends[y], y + r);
+        const topPad = Math.max(0, r - (y - starts[y]));
+        const bottomPad = Math.max(0, r - (ends[y] - y));
+        const sum = prefix[b + 1] - prefix[a]
+          + topPad * tmp[starts[y] * w + x] + bottomPad * tmp[ends[y] * w + x];
+        dst[y * w + x] = sum / (2 * r + 1);
+      }
+    }
+  }
+}
+
 /* ---------- evened-out target: tone-aware local average ---------- */
 /*
  * For every pixel: the average tone of nearby flat pixels that have a *similar* tone (a bilateral
@@ -254,8 +324,11 @@ function toneAwareTarget(Lm, flatW, w, h, sigmaSpace, sigmaRange, ws, outT, outD
       num[i] = wq * Lm[i];
       den[i] = wq;
     }
-    gaussianBlur(num, num, w, h, sigmaSpace, ws);
-    gaussianBlur(den, den, w, h, sigmaSpace, ws);
+    // Stop each spatial pass at a strong luminance transition. The existing
+    // tone-bin weights still select similar tones within each connected region.
+    const edgeThreshold = Math.max(0.012, sigmaRange * 0.5);
+    edgeAwareGaussianBlur(num, num, Lm, w, h, sigmaSpace, edgeThreshold);
+    edgeAwareGaussianBlur(den, den, Lm, w, h, sigmaSpace, edgeThreshold);
     for (let i = 0; i < n; i++) {
       const d = den[i];
       curD[i] = d;
@@ -358,8 +431,53 @@ function analyze(rgb, w, h, stride, params, onProgress) {
   gaussianBlur(flat, soft, w, h, Math.max(1, 2 * fineSigma), ws);
 
   // 3. evened-out target = average of similar-toned flat pixels nearby
+  // Build an edge veto from the original, unblurred luminance. Spread it over the
+  // analysis/final-smoothing footprint: otherwise the first pixel on the far side
+  // can look locally flat even though Lm still contains a mixture of both tones.
+  const rawEdges = new Float32Array(n);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      const i = o + x;
+      const gxRaw = (lum[o + (x < w - 1 ? x + 1 : x)]
+        - lum[o + (x > 0 ? x - 1 : x)]) * 0.5;
+      const gyRaw = (lum[(y < h - 1 ? y + 1 : y) * w + x]
+        - lum[(y > 0 ? y - 1 : y) * w + x]) * 0.5;
+      rawEdges[i] = Math.sqrt(gxRaw * gxRaw + gyRaw * gyRaw) * long;
+    }
+  }
+  // Dilate detected raw edges by the finite support of the analysis and final
+  // smoothing filters. A soft blur of the edge response alone leaves a weak tail,
+  // which can still generate a measurable correction on the opposite side.
+  const edgeRadius = Math.max(1, Math.ceil(2 * fineSigma + Math.max(1, SMOOTH_FRACTION * long)));
+  const edgeH = new Uint8Array(n);
+  const edgeGuard = new Uint8Array(n);
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      let found = 0;
+      const x0 = Math.max(0, x - edgeRadius), x1 = Math.min(w - 1, x + edgeRadius);
+      for (let xx = x0; xx <= x1; xx++) {
+        if (rawEdges[o + xx] >= g0) { found = 1; break; }
+      }
+      edgeH[o + x] = found;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - edgeRadius), y1 = Math.min(h - 1, y + edgeRadius);
+    for (let x = 0; x < w; x++) {
+      let found = 0;
+      for (let yy = y0; yy <= y1; yy++) {
+        if (edgeH[yy * w + x]) { found = 1; break; }
+      }
+      edgeGuard[y * w + x] = found;
+    }
+  }
+
   const flatW = new Float32Array(n);
-  for (let i = 0; i < n; i++) flatW[i] = soft[i] * soft[i];
+  for (let i = 0; i < n; i++) {
+    flatW[i] = edgeGuard[i] ? 0 : soft[i] * soft[i];
+  }
   const T = new Float32Array(n);
   const den = new Float32Array(n);
   toneAwareTarget(Lm, flatW, w, h, Math.max(1, 0.7 * R), tau, ws, T, den);
@@ -380,7 +498,10 @@ function analyze(rgb, w, h, stride, params, onProgress) {
     if (weight) d *= weight[i];
     dmap[i] = d * (d > 0 ? dodgeScale : burnScale);
   }
-  edgeAwareBlur(dmap, Lm, dmap, w, h,
+  // Guide the final smoothing with full-resolution luminance. Lm is intentionally
+  // low-pass filtered for tone estimation; using it here can blur a real boundary enough
+  // to let correction leak onto the opposite side.
+  edgeAwareBlur(dmap, lum, dmap, w, h,
     Math.max(1, SMOOTH_FRACTION * long), tau, ws);   // soften locally without crossing tonal boundaries
   // Reapply the local flatness gate as well: the blur must not carry a correction back onto
   // a protected edge or structured feature after the per-pixel correction stage.
