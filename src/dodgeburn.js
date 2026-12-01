@@ -252,7 +252,11 @@ function edgeAwareGaussianBlur(src, dst, guide, w, h, sigma, edgeThreshold) {
       for (let x = 0; x < w; x++) {
         const a = Math.max(starts[x], x - r);
         const b = Math.min(ends[x], x + r);
-        tmp[o + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
+        const leftPad = Math.max(0, r - (x - starts[x]));
+        const rightPad = Math.max(0, r - (ends[x] - x));
+        const sum = prefix[b + 1] - prefix[a]
+          + leftPad * src[o + starts[x]] + rightPad * src[o + ends[x]];
+        tmp[o + x] = sum / (2 * r + 1);
       }
     }
 
@@ -274,7 +278,11 @@ function edgeAwareGaussianBlur(src, dst, guide, w, h, sigma, edgeThreshold) {
       for (let y = 0; y < h; y++) {
         const a = Math.max(starts[y], y - r);
         const b = Math.min(ends[y], y + r);
-        dst[y * w + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
+        const topPad = Math.max(0, r - (y - starts[y]));
+        const bottomPad = Math.max(0, r - (ends[y] - y));
+        const sum = prefix[b + 1] - prefix[a]
+          + topPad * tmp[starts[y] * w + x] + bottomPad * tmp[ends[y] * w + x];
+        dst[y * w + x] = sum / (2 * r + 1);
       }
     }
   }
