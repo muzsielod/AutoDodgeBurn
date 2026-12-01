@@ -163,6 +163,36 @@ test("a sharp edge is left alone (no halo)", () => {
   assert(worst < 0.003, "max correction at/near edge " + worst);
 });
 
+test("adaptive texture protection preserves pores while correcting an equally sized smooth patch", () => {
+  const w = 240, h = 160;
+  const im = skinImage(w, h, (x, y) => {
+    const smoothPatch = -0.055 * Math.exp(-((x - 65) ** 2 + (y - 80) ** 2) / (2 * 13 * 13));
+    const texturedPatch = -0.055 * Math.exp(-((x - 175) ** 2 + (y - 80) ** 2) / (2 * 13 * 13));
+    const envelope = Math.exp(-((x - 175) ** 2 + (y - 80) ** 2) / (2 * 19 * 19));
+    const pores = 0.018 * envelope * Math.sin(x * 2.1) * Math.sin(y * 1.7);
+    return 0.75 + smoothPatch + texturedPatch + pores;
+  });
+  const r = core.analyze(im.rgb, w, h, 3, {
+    strength: 100, volume: 60, protect: 45, skin: true, debug: true
+  });
+  let smoothCorrection = 0, texturedCorrection = 0;
+  for (let y = 72; y <= 88; y++) for (let x = 57; x <= 73; x++) {
+    smoothCorrection = Math.max(smoothCorrection, Math.abs(r.debug.delta[y * w + x]));
+  }
+  for (let y = 72; y <= 88; y++) for (let x = 167; x <= 183; x++) {
+    texturedCorrection = Math.max(texturedCorrection, Math.abs(r.debug.delta[y * w + x]));
+  }
+  assert(smoothCorrection > 0.003, "smooth tonal patch should still be corrected");
+  assert(texturedCorrection < smoothCorrection * 0.8,
+    `texture-rich patch should receive gentler correction: smooth ${smoothCorrection}, textured ${texturedCorrection}`);
+  assert(r.debug.textureProtect, "debug output should expose the adaptive texture-protection map");
+  let minProtection = 1;
+  for (let y = 72; y <= 88; y++) for (let x = 167; x <= 183; x++) {
+    minProtection = Math.min(minProtection, r.debug.textureProtect[y * w + x]);
+  }
+  assert(minProtection < 0.9, "texture-rich area should activate adaptive protection");
+});
+
 test("fine texture survives", () => {
   let seed = 5; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
   const noise = new Float32Array(200 * 180).map(() => (rnd() - 0.5) * 0.06);
