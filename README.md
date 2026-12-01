@@ -101,3 +101,7 @@ A GitHub Actions workflow runs the same commands on Windows and Ubuntu.
 **No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from its installation, use, misuse, failure, or inability to operate, including damage to computers, Photoshop installations, documents, image files, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
 
 **Reuse and licensing.** Reuse, modification, and redistribution must comply with the repository's `LICENSE` and all applicable third-party licenses and notices. Preserve required copyright and attribution notices; public availability does not waive license obligations.
+
+## License
+
+Original project-authored source code and materials are licensed under **GNU GPL-2.0-or-later**; see `LICENSE`. Third-party dependencies and files carrying their own license or attribution notices remain under their respective terms.
