@@ -218,6 +218,68 @@ function grayForDelta(b, d) {
   return 0.5;
 }
 
+/*
+ * Gaussian approximation whose 1D box passes stop at strong guide transitions.
+ * The tone bins already provide range weighting; this adds a spatial barrier so
+ * numerator/denominator samples cannot be averaged through a hard luminance edge.
+ * Segment bounds and prefix sums keep each pass O(width*height), independent of radius.
+ */
+function edgeAwareGaussianBlur(src, dst, guide, w, h, sigma, edgeThreshold) {
+  if (sigma < 0.4) { if (src !== dst) dst.set(src); return; }
+  const n = w * h;
+  const tmp = new Float32Array(n);
+  const prefix = new Float64Array(Math.max(w, h) + 1);
+  const starts = new Int32Array(Math.max(w, h));
+  const ends = new Int32Array(Math.max(w, h));
+  const radii = boxRadiiForGauss(sigma, 3);
+
+  for (let pass = 0; pass < 3; pass++) {
+    const r = radii[pass];
+    // Horizontal bounded box pass.
+    for (let y = 0; y < h; y++) {
+      const o = y * w;
+      prefix[0] = 0;
+      for (let x = 0; x < w; x++) {
+        prefix[x + 1] = prefix[x] + src[o + x];
+        starts[x] = x > 0 && Math.abs(guide[o + x] - guide[o + x - 1]) > edgeThreshold
+          ? x : (x > 0 ? starts[x - 1] : 0);
+      }
+      let end = w - 1;
+      for (let x = w - 1; x >= 0; x--) {
+        if (x < w - 1 && Math.abs(guide[o + x + 1] - guide[o + x]) > edgeThreshold) end = x;
+        ends[x] = end;
+      }
+      for (let x = 0; x < w; x++) {
+        const a = Math.max(starts[x], x - r);
+        const b = Math.min(ends[x], x + r);
+        tmp[o + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
+      }
+    }
+
+    // Vertical bounded box pass.
+    for (let x = 0; x < w; x++) {
+      prefix[0] = 0;
+      for (let y = 0; y < h; y++) {
+        const i = y * w + x;
+        prefix[y + 1] = prefix[y] + tmp[i];
+        starts[y] = y > 0 && Math.abs(guide[i] - guide[i - w]) > edgeThreshold
+          ? y : (y > 0 ? starts[y - 1] : 0);
+      }
+      let end = h - 1;
+      for (let y = h - 1; y >= 0; y--) {
+        const i = y * w + x;
+        if (y < h - 1 && Math.abs(guide[i + w] - guide[i]) > edgeThreshold) end = y;
+        ends[y] = end;
+      }
+      for (let y = 0; y < h; y++) {
+        const a = Math.max(starts[y], y - r);
+        const b = Math.min(ends[y], y + r);
+        dst[y * w + x] = (prefix[b + 1] - prefix[a]) / (b - a + 1);
+      }
+    }
+  }
+}
+
 /* ---------- evened-out target: tone-aware local average ---------- */
 /*
  * For every pixel: the average tone of nearby flat pixels that have a *similar* tone (a bilateral
@@ -254,8 +316,11 @@ function toneAwareTarget(Lm, flatW, w, h, sigmaSpace, sigmaRange, ws, outT, outD
       num[i] = wq * Lm[i];
       den[i] = wq;
     }
-    gaussianBlur(num, num, w, h, sigmaSpace, ws);
-    gaussianBlur(den, den, w, h, sigmaSpace, ws);
+    // Stop each spatial pass at a strong luminance transition. The existing
+    // tone-bin weights still select similar tones within each connected region.
+    const edgeThreshold = Math.max(0.012, sigmaRange * 0.5);
+    edgeAwareGaussianBlur(num, num, Lm, w, h, sigmaSpace, edgeThreshold);
+    edgeAwareGaussianBlur(den, den, Lm, w, h, sigmaSpace, edgeThreshold);
     for (let i = 0; i < n; i++) {
       const d = den[i];
       curD[i] = d;
