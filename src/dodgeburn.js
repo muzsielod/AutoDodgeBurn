@@ -428,9 +428,9 @@ function analyze(rgb, w, h, stride, params, onProgress) {
   const textureProtect = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const textureRms = Math.sqrt(Math.max(0, textureEnergy[i]));
-    // Below 0.006 luminance RMS the signal is treated as negligible; by 0.030,
+    // Below 0.0025 luminance RMS the signal is treated as negligible; by 0.009,
     // correction is reduced to 30% of its unprotected value.
-    textureProtect[i] = 1 - 0.7 * smoothstep(0.006, 0.03, textureRms);
+    textureProtect[i] = 1 - 0.7 * smoothstep(0.0025, 0.009, textureRms);
   }
 
   // 2. "flatness": 1 on smooth skin, 0 on steep edges (steepness is measured per image width,
