@@ -383,7 +383,7 @@ function upsampleStripRGB(map, lw, axisX, axisY, fw, y0, y1, out) {
  * the layer and lets Photoshop keep the base image's hue and saturation.
  *
  * direction: "dodge" applies positive deltas, "burn" negative deltas, "both" all.
- * sourceStride is 3 (RGB) or 4 (RGBA); alpha is copied unchanged when present.
+ * sourceStride is 3 (RGB) or 4 (RGBA); output is RGBA with a directional alpha mask.
  */
 function upsampleLuminanceStrip(deltaMap, sourceData, sourceStride, lw, axisX, axisY,
   fw, y0, y1, direction, out) {
@@ -392,7 +392,7 @@ function upsampleLuminanceStrip(deltaMap, sourceData, sourceStride, lw, axisX, a
     throw new Error("Unknown correction direction: " + direction);
   }
   const pixels = fw * (y1 - y0);
-  if (sourceData.length !== pixels * sourceStride || out.length !== pixels * sourceStride) {
+  if (sourceData.length !== pixels * sourceStride || out.length !== pixels * 4) {
     throw new Error("Luminosity strip buffer has an unexpected size.");
   }
 
@@ -408,21 +408,30 @@ function upsampleLuminanceStrip(deltaMap, sourceData, sourceStride, lw, axisX, a
       const fx = axisX.f[x];
       const top = deltaMap[rowA + xa] + (deltaMap[rowA + xb] - deltaMap[rowA + xa]) * fx;
       const bottom = deltaMap[rowB + xa] + (deltaMap[rowB + xb] - deltaMap[rowB + xa]) * fx;
-      let delta = top + (bottom - top) * fy;
-      if (direction === "dodge" && delta < 0) delta = 0;
-      else if (direction === "burn" && delta > 0) delta = 0;
+      const delta = top + (bottom - top) * fy;
+      let appliedDelta = delta;
+      let coverage = 1;
+      if (direction === "dodge") {
+        coverage = smoothstep(0.00001, 0.0005, delta);
+        if (delta <= 0) appliedDelta = 0;
+      } else if (direction === "burn") {
+        coverage = smoothstep(0.00001, 0.0005, -delta);
+        if (delta >= 0) appliedDelta = 0;
+      }
 
       const r = sourceData[sourceOffset];
       const g = sourceData[sourceOffset + 1];
       const b = sourceData[sourceOffset + 2];
       // Photoshop's standard luminosity weighting; keep original high-frequency luminance.
       const sourceLum = 0.30 * r + 0.59 * g + 0.11 * b;
-      let value = Math.round(sourceLum + delta * 255);
+      let value = Math.round(sourceLum + appliedDelta * 255);
       value = value < 0 ? 0 : value > 255 ? 255 : value;
+      const sourceAlpha = sourceStride === 4 ? sourceData[sourceOffset + 3] : 255;
+      const alpha = Math.round(sourceAlpha * coverage);
       out[outputOffset++] = value;
       out[outputOffset++] = value;
       out[outputOffset++] = value;
-      if (sourceStride === 4) out[outputOffset++] = sourceData[sourceOffset + 3];
+      out[outputOffset++] = alpha;
       sourceOffset += sourceStride;
     }
   }
