@@ -1,8 +1,8 @@
 "use strict";
 /*
  * Photoshop side of Auto Dodge & Burn.
- * Reads the image, runs the core algorithm (dodgeburn.js) and writes the result as
- * Soft Light layers. Everything that talks to Photoshop lives in this file.
+ * Reads the image, runs the core algorithm (dodgeburn.js), then writes full-resolution
+ * texture-bearing luminosity layers. Everything that talks to Photoshop lives in this file.
  */
 const photoshop = require("photoshop");
 const algo = require("./dodgeburn.js");
