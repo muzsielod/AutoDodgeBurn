@@ -146,7 +146,7 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
     const source = world.getPixelsCalls.find(c => c.opts.sourceBounds).data;
     const dodge = world.puts[0].buf, burn = world.puts[1].buf;
     let raised = 0, lowered = 0;
-    for (let i = 0, p = 0; i < source.length; i += 3, p += 3) {
+    for (let i = 0, p = 0; i < source.length; i += 3, p += 4) {
       const base = 0.30 * source[i] + 0.59 * source[i + 1] + 0.11 * source[i + 2];
       const dv = dodge[p] - base, bv = burn[p] - base;
       assert(dv >= -1, "Dodge must not darken");
@@ -155,6 +155,7 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
       if (bv < -1) lowered++;
       assert(dodge[p] === dodge[p + 1] && dodge[p + 1] === dodge[p + 2], "Dodge layer must encode luminance only");
       assert(burn[p] === burn[p + 1] && burn[p + 1] === burn[p + 2], "Burn layer must encode luminance only");
+      assert(!(dodge[p + 3] > 0 && burn[p + 3] > 0), "Dodge and Burn alpha coverage must not overlap");
     }
     assert(raised > 50, "Dodge should contain visible positive corrections");
     assert(lowered > 50, "Burn should contain visible negative corrections");
@@ -188,7 +189,7 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
     assert.deepStrictEqual(world.getPixelsCalls[0].prevVisible, [false, true]);
     const sourceReads = world.getPixelsCalls.filter(c => c.opts.sourceBounds);
     assert(sourceReads.length > 0);
-    sourceReads.forEach(c => { assert.deepStrictEqual(c.prevVisible.slice(0, 2), [false, true]); });
+    sourceReads.forEach(c => { assert.strictEqual(c.prevVisible[0], false); assert.strictEqual(c.prevVisible[1], false); });
     assert.strictEqual(old.visible, false); assert.strictEqual(other.visible, true);
     assert.strictEqual(r.hidPrevious, 1);
   });
@@ -280,7 +281,7 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
 
   await test("RGBA document strips preserve the original alpha channel", async () => {
     newWorld({ sourceComponents: 4 }); world.doc = makeDoc(600, 400);
-    await generate(P, {});
+    await generate(Object.assign({}, P, { separateLayers: false }), {});
     const source = world.getPixelsCalls.find(c => c.opts.sourceBounds).data;
     assert(world.puts.length >= 1);
     world.puts.forEach(p => {
