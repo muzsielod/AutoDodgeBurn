@@ -2,8 +2,10 @@
 
 A one-click, non-destructive dodge & burn for portraits, in the spirit of Retouch4me's Dodge & Burn.
 It looks at the skin, finds tones that are darker or brighter than their surroundings (under-eye
-shadows, uneven patches, shiny spots, bumps) and writes the correction as two gray **Soft Light**
-layers (Dodge and Burn) inside a group. You can lower their opacity, paint on their masks or delete them.
+shadows, uneven patches, shiny spots, bumps) and writes two full-resolution **Luminosity** layers
+(Dodge and Burn) inside a group. Each layer carries the source photo's fine luminance detail under
+the correction, while Photoshop's Luminosity blend mode keeps the base photo's hue and saturation.
+You can lower their opacity, paint on their masks or delete them.
 
 Requires desktop Photoshop 24.2 (2023) or newer on Windows or macOS. UXP plugins do not run in
 Photoshop on the iPad or in the web version.
@@ -55,11 +57,14 @@ would do. This plugin has no such model; it uses a classical image-processing re
    similar tone. Steep edges (eyes, lips, brows, hairline) are kept out of the average, so they get no halos.
 3. Dodge where the real tone is darker than that, burn where it is brighter. Large deviations are
    treated as real features and left alone.
-4. Convert the corrections into 50%-gray Soft Light maps (the exact gray for each pixel is solved from
-   the Soft Light formula, so the change is even in shadows and highlights).
+4. Keep the signed correction map separate from the source image. During layer rendering, read the
+   original composite in full-resolution strips, add the low-frequency correction to its native
+   luminance detail, and write the result into grayscale layers using Photoshop's Luminosity blend
+   mode. The photo's fine luminance texture is therefore carried into the layers instead of being
+   replaced by a smooth gray surface; the base image supplies the original hue and saturation.
 
-The maps are smooth, so skin texture is never touched. The analysis runs on a copy reduced to 1600 px
-on the long side and the maps are scaled back up to full size, which keeps it fast on large files.
+The analysis remains reduced to 1600 px on the long side. Only the final layer-rendering pass reads
+the original pixels at full resolution, in bounded strips to control memory use.
 
 Expect something more modest and less "semantic" than the AI version: it cannot tell an under-eye bag
 from a cheek, only that a patch is darker than its surroundings.
@@ -72,11 +77,11 @@ from a cheek, only that a patch is darker than its surroundings.
 
 ## Status
 
-The repository includes synthetic tests for tonal correction, edge protection, texture preservation,
-selection boundaries, Soft Light inversion, large-image processing, Photoshop API glue, and panel wiring.
-The Photoshop-facing tests use a mock of the UXP API; they do not replace testing inside Photoshop.
-The plugin has **not yet been validated in a real Photoshop 2026 session**. Do not treat synthetic tests
-as proof of natural-looking results on varied portraits.
+The repository includes synthetic tests for tonal correction, fine-detail retention in the rendered
+layer buffer, selection boundaries, Soft Light math, full-resolution strip processing, alpha handling,
+Photoshop API glue, and panel wiring. The Photoshop-facing tests use a mock of the UXP API; they do not
+replace testing inside Photoshop. The new Luminosity rendering path still requires visual validation
+inside Photoshop on real portraits before it can be considered accepted.
 
 Tests (Node 20 recommended; run from the repository root):
 ```powershell
