@@ -135,14 +135,14 @@ async function writeLuminanceMap(doc, layer, deltaMap, direction, lw, lh, fw, fh
       if (sourceData.length !== expected) {
         throw new UserError("Photoshop returned incomplete full-resolution pixels. No result was applied.");
       }
-      const buffer = new Uint8Array(expected);
+      const buffer = new Uint8Array(fw * (y1 - y0) * 4);
       algo.upsampleLuminanceStrip(
         deltaMap, sourceData, stride, lw, axisX, axisY, fw, y0, y1, direction, buffer
       );
       const options = {
         width: fw,
         height: y1 - y0,
-        components: stride,
+        components: 4,
         colorSpace: "RGB",
         chunky: true
       };
