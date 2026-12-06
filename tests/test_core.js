@@ -141,6 +141,7 @@ test("Luminosity output retains fine luminance texture, separates Dodge/Burn, an
   for (let i = 0; i < fw; i++) {
     const si = i * 4, expected = Math.round(0.30 * source[si] + 0.59 * source[si + 1] + 0.11 * source[si + 2]);
     assert.strictEqual(burnOnly[si], expected, "positive corrections must not enter the Burn layer");
+    assert.strictEqual(burnOnly[si + 3], 0, "inactive Burn pixels must be transparent");
   }
 
   const negative = new Float32Array([-0.04, -0.04]);
@@ -149,7 +150,12 @@ test("Luminosity output retains fine luminance texture, separates Dodge/Burn, an
   for (let i = 0; i < fw; i++) {
     const si = i * 4, expected = Math.max(0, Math.round(0.30 * source[si] + 0.59 * source[si + 1] + 0.11 * source[si + 2] - 0.04 * 255));
     assert.strictEqual(burned[si], expected, "Burn target luminance " + i);
+    assert.strictEqual(burned[si + 3], source[si + 3], "active Burn pixels must retain source alpha");
   }
+
+  const dodgeOnly = new Uint8Array(source.length);
+  core.upsampleLuminanceStrip(negative, source, 4, lw, ax, ay, fw, 0, 1, "dodge", dodgeOnly);
+  for (let i = 0; i < fw; i++) assert.strictEqual(dodgeOnly[i * 4 + 3], 0, "inactive Dodge pixels must be transparent");
 });
 
 test("strips of the full image equal the one-shot result", () => {
