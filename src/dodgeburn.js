@@ -12,8 +12,8 @@
  *      of the average, so they cannot cause halos),
  *   3. where the real tone is darker than that -> dodge (lighten), where brighter -> burn (darken);
  *      big deviations are treated as real features and left alone,
- *   4. express the corrections as 50%-gray Soft Light maps.
- * The maps are smooth, so fine skin texture is never touched.
+ *   4. return signed, low-frequency luminance corrections for native-resolution rendering.
+ * The Photoshop writer reintroduces the source image's fine luminance detail when building layers.
  */
 
 const DEFAULTS = Object.freeze({
@@ -214,8 +214,9 @@ function toneAwareTarget(Lm, flatW, w, h, sigmaSpace, sigmaRange, ws, outT, outD
 /*
  * rgb    : Uint8Array / Uint8ClampedArray, chunky, `stride` components per pixel (3 or 4)
  * params : see DEFAULTS; optional `mask` (Float32Array, w*h, 0..1) limits the effect, e.g. a selection
- * returns: { width, height, dodge, burn, empty }
- *          dodge / burn are Float32Array gray maps (0.5 = no change); `empty` is true when nothing changes.
+ * returns: { width, height, dodge, burn, delta, empty }
+ *          delta is a signed Float32Array of luminance corrections; dodge / burn remain as
+ *          equivalent Soft Light maps for regression analysis and compatibility.
  *          With params.debug a `debug` object carries the intermediate maps.
  */
 function analyze(rgb, w, h, stride, params, onProgress) {
@@ -329,7 +330,7 @@ function analyze(rgb, w, h, stride, params, onProgress) {
   }
 
   tick("Done", 1);
-  const result = { width: w, height: h, dodge: dodge, burn: burn, empty: !any };
+  const result = { width: w, height: h, dodge: dodge, burn: burn, delta: dmap, empty: !any };
   if (p.debug) result.debug = { lum: lum, Lm: Lm, skin: weight, delta: dmap, R: R, S: S, fineSigma: fineSigma, tau: tau, g0: g0 };
   return result;
 }
@@ -375,6 +376,67 @@ function upsampleStripRGB(map, lw, axisX, axisY, fw, y0, y1, out) {
   }
 }
 
+/*
+ * Build a full-resolution grayscale layer for Photoshop's Luminosity blend mode.
+ * The source luminance is retained pixel-for-pixel, while only the low-frequency
+ * correction map is added. This carries the photograph's original texture into
+ * the layer and lets Photoshop keep the base image's hue and saturation.
+ *
+ * direction: "dodge" applies positive deltas, "burn" negative deltas, "both" all.
+ * sourceStride is 3 (RGB) or 4 (RGBA); output is RGBA with a directional alpha mask.
+ */
+function upsampleLuminanceStrip(deltaMap, sourceData, sourceStride, lw, axisX, axisY,
+  fw, y0, y1, direction, out) {
+  if (sourceStride !== 3 && sourceStride !== 4) throw new Error("Source pixels must be RGB or RGBA.");
+  if (direction !== "dodge" && direction !== "burn" && direction !== "both") {
+    throw new Error("Unknown correction direction: " + direction);
+  }
+  const pixels = fw * (y1 - y0);
+  if (sourceData.length !== pixels * sourceStride || out.length !== pixels * 4) {
+    throw new Error("Luminosity strip buffer has an unexpected size.");
+  }
+
+  let sourceOffset = 0;
+  let outputOffset = 0;
+  for (let y = y0; y < y1; y++) {
+    const rowA = axisY.i0[y] * lw;
+    const rowB = axisY.i1[y] * lw;
+    const fy = axisY.f[y];
+    for (let x = 0; x < fw; x++) {
+      const xa = axisX.i0[x];
+      const xb = axisX.i1[x];
+      const fx = axisX.f[x];
+      const top = deltaMap[rowA + xa] + (deltaMap[rowA + xb] - deltaMap[rowA + xa]) * fx;
+      const bottom = deltaMap[rowB + xa] + (deltaMap[rowB + xb] - deltaMap[rowB + xa]) * fx;
+      const delta = top + (bottom - top) * fy;
+      let appliedDelta = delta;
+      let coverage = 1;
+      if (direction === "dodge") {
+        coverage = smoothstep(0.00001, 0.0005, delta);
+        if (delta <= 0) appliedDelta = 0;
+      } else if (direction === "burn") {
+        coverage = smoothstep(0.00001, 0.0005, -delta);
+        if (delta >= 0) appliedDelta = 0;
+      }
+
+      const r = sourceData[sourceOffset];
+      const g = sourceData[sourceOffset + 1];
+      const b = sourceData[sourceOffset + 2];
+      // Photoshop's standard luminosity weighting; keep original high-frequency luminance.
+      const sourceLum = 0.30 * r + 0.59 * g + 0.11 * b;
+      let value = Math.round(sourceLum + appliedDelta * 255);
+      value = value < 0 ? 0 : value > 255 ? 255 : value;
+      const sourceAlpha = sourceStride === 4 ? sourceData[sourceOffset + 3] : 255;
+      const alpha = Math.round(sourceAlpha * coverage);
+      out[outputOffset++] = value;
+      out[outputOffset++] = value;
+      out[outputOffset++] = value;
+      out[outputOffset++] = alpha;
+      sourceOffset += sourceStride;
+    }
+  }
+}
+
 /* ---------- exports (CommonJS: works in UXP and Node) ---------- */
 
 module.exports = {
@@ -384,5 +446,6 @@ module.exports = {
   upsampleStripRGB: upsampleStripRGB,
   softLightForward: softLightForward,   // exposed for tests
   grayForDelta: grayForDelta,
-  gaussianBlur: gaussianBlur
+  gaussianBlur: gaussianBlur,
+  upsampleLuminanceStrip: upsampleLuminanceStrip
 };

@@ -1,8 +1,8 @@
 "use strict";
 /*
  * Photoshop side of Auto Dodge & Burn.
- * Reads the image, runs the core algorithm (dodgeburn.js) and writes the result as
- * Soft Light layers. Everything that talks to Photoshop lives in this file.
+ * Reads the image, runs the core algorithm (dodgeburn.js), then writes full-resolution
+ * texture-bearing luminosity layers. Everything that talks to Photoshop lives in this file.
  */
 const photoshop = require("photoshop");
 const algo = require("./dodgeburn.js");
@@ -12,12 +12,12 @@ const core = photoshop.core;
 const imaging = photoshop.imaging;
 const constants = photoshop.constants || {};
 
-const WORK_MAX = 1600;                    // long side of the analysis image (the maps are smooth, so this is plenty)
-const STRIP_BYTES = 48 * 1024 * 1024;     // the layers are written in chunks of at most this size
+const WORK_MAX = 1600;                    // long side of the analysis image (detection remains unchanged)
+const RENDER_BYTES = 24 * 1024 * 1024;    // combined source/output buffers per full-resolution strip
 const GROUP_NAME = "Auto Dodge & Burn";
 const HISTORY_NAME = "Auto Dodge & Burn";
 
-const BLEND_SOFTLIGHT = (constants.BlendMode && constants.BlendMode.SOFTLIGHT) || "softLight";
+const BLEND_LUMINOSITY = (constants.BlendMode && constants.BlendMode.LUMINOSITY) || "luminosity";
 const BLEND_PASSTHROUGH = (constants.BlendMode && constants.BlendMode.PASSTHROUGH) || "passThrough";
 
 /* An error whose message is meant for the person using the panel. */
@@ -92,35 +92,80 @@ async function readSelectionMask(doc, fw, fh, lw, lh) {
   }
 }
 
-function hasChange(map) {
-  for (let i = 0; i < map.length; i++) if (Math.abs(map[i] - 0.5) > 0.5 / 255) return true;
+function hasDirectionalChange(deltaMap, direction) {
+  for (let i = 0; i < deltaMap.length; i++) {
+    const d = deltaMap[i];
+    if (direction === "dodge" && d > 0.0005) return true;
+    if (direction === "burn" && d < -0.0005) return true;
+    if (direction === "both" && Math.abs(d) > 0.0005) return true;
+  }
   return false;
 }
 
-/* Upsample a gray map to the document size and put it into `layer`, chunk by chunk. */
-async function writeMap(doc, layer, map, lw, lh, fw, fh, profile) {
+/*
+ * Write a native-resolution luminosity layer in bounded strips. The current composite is
+ * sampled while previous results and all newly-created output layers are hidden, so the
+ * layer contains the unmodified source luminance plus only its own correction.
+ */
+async function writeLuminanceMap(doc, layer, deltaMap, direction, lw, lh, fw, fh, profile) {
   const axisX = algo.makeAxis(lw, fw);
   const axisY = algo.makeAxis(lh, fh);
-  const rows = Math.max(1, Math.min(fh, Math.floor(STRIP_BYTES / (fw * 3))));
+  // Source and destination are both RGB(A); budget for two 4-component buffers per strip.
+  const rows = Math.max(1, Math.min(fh, Math.floor(RENDER_BYTES / (fw * 8))));
   for (let y0 = 0, strip = 0; y0 < fh; y0 += rows, strip++) {
     const y1 = Math.min(fh, y0 + rows);
-    const buf = new Uint8Array((y1 - y0) * fw * 3);
-    algo.upsampleStripRGB(map, lw, axisX, axisY, fw, y0, y1, buf);
-    const options = { width: fw, height: y1 - y0, components: 3, colorSpace: "RGB", chunky: true };
-    if (profile) options.colorProfile = profile;
-    const imageData = await imaging.createImageDataFromBuffer(buf, options);
+    const sourceResult = await imaging.getPixels({
+      documentID: doc.id,
+      sourceBounds: { left: 0, top: y0, right: fw, bottom: y1 },
+      colorSpace: "RGB",
+      componentSize: 8,
+      applyAlpha: false
+    });
+    const sourceImage = sourceResult.imageData;
     try {
-      await imaging.putPixels({
-        documentID: doc.id,
-        layerID: layer.id,
-        imageData: imageData,
-        replace: strip === 0,
-        targetBounds: { left: 0, top: y0 },
-        commandName: HISTORY_NAME
-      });
+      if (!sourceImage || sourceImage.width !== fw || sourceImage.height !== y1 - y0) {
+        throw new UserError("Photoshop returned an unexpected full-resolution pixel strip. No result was applied.");
+      }
+      const stride = sourceImage.components;
+      if (stride !== 3 && stride !== 4) {
+        throw new UserError("Photoshop returned an unsupported pixel layout. No result was applied.");
+      }
+      const sourceData = await sourceImage.getData({ chunky: true });
+      const expected = fw * (y1 - y0) * stride;
+      if (sourceData.length !== expected) {
+        throw new UserError("Photoshop returned incomplete full-resolution pixels. No result was applied.");
+      }
+      const buffer = new Uint8Array(fw * (y1 - y0) * 4);
+      algo.upsampleLuminanceStrip(
+        deltaMap, sourceData, stride, lw, axisX, axisY, fw, y0, y1, direction, buffer
+      );
+      const options = {
+        width: fw,
+        height: y1 - y0,
+        components: 4,
+        colorSpace: "RGB",
+        chunky: true
+      };
+      const sourceProfile = String(sourceImage.colorProfile || profile || "")
+        .replace(/\s*\((?:linear)[^)]*\)\s*$/i, "");
+      if (sourceProfile) options.colorProfile = sourceProfile;
+      const imageData = await imaging.createImageDataFromBuffer(buffer, options);
+      try {
+        await imaging.putPixels({
+          documentID: doc.id,
+          layerID: layer.id,
+          imageData: imageData,
+          replace: strip === 0,
+          targetBounds: { left: 0, top: y0 },
+          commandName: HISTORY_NAME
+        });
+      } finally {
+        imageData.dispose();
+      }
     } finally {
-      imageData.dispose();
+      disposeImageData(sourceImage);
     }
+    await pause();
   }
 }
 
@@ -205,53 +250,67 @@ async function run(doc, params, ctx, say) {
     return { layers: 0, empty: true, usedSelection: !!selectionMask, ms: Date.now() - started };
   }
 
-  // Which layers to make
+  // Keep the accepted detection/correction map intact; only the Photoshop rendering changes.
   const jobs = [];
   if (params.separateLayers === false) {
-    const both = new Float32Array(maps.dodge.length);
-    for (let i = 0; i < both.length; i++) both[i] = maps.dodge[i] + maps.burn[i] - 0.5;
-    jobs.push({ name: "Dodge & Burn", map: both });
+    jobs.push({ name: "Dodge & Burn", direction: "both" });
   } else {
-    if (hasChange(maps.dodge)) jobs.push({ name: "Dodge", map: maps.dodge });
-    if (hasChange(maps.burn)) jobs.push({ name: "Burn", map: maps.burn });
+    if (hasDirectionalChange(maps.delta, "dodge")) jobs.push({ name: "Dodge", direction: "dodge" });
+    if (hasDirectionalChange(maps.delta, "burn")) jobs.push({ name: "Burn", direction: "burn" });
   }
 
   const made = [];
-  for (let j = 0; j < jobs.length; j++) {
-    alive();
-    say("Writing the " + jobs[j].name + " layer...");
-    progress(0.35 + 0.55 * (j / jobs.length), "Writing the " + jobs[j].name + " layer");
-    const layer = await doc.createPixelLayer({
-      name: jobs[j].name,
-      opacity: 100,
-      fillNeutral: true,
-      blendMode: BLEND_SOFTLIGHT
-    });
-    await writeMap(doc, layer, jobs[j].map, lw, lh, fw, fh, profile);
-    made.push(layer);
-  }
-
-  // Tidy up: one pass-through group, and hide what an earlier run left behind.
-  let grouped = false;
+  let keepPreviousHidden = false;
   try {
-    const group = await doc.createLayerGroup({ name: GROUP_NAME, fromLayers: made, blendMode: BLEND_PASSTHROUGH });
-    if (String(group.blendMode).toLowerCase() !== "passthrough") group.blendMode = BLEND_PASSTHROUGH;
-    grouped = true;
-  } catch (e) {
-    console.warn("Auto Dodge & Burn: could not group the layers.", e);
-    made.forEach(function (l) { try { l.name = GROUP_NAME + " - " + l.name; } catch (err) { /* ignore */ } });
-  }
-  previous.forEach(function (l) { l.visible = false; });
+    // The full-resolution strips must come from the original composite, not a prior result.
+    previous.forEach(function (l) { l.visible = false; });
+    for (let j = 0; j < jobs.length; j++) {
+      alive();
+      say("Writing the " + jobs[j].name + " layer...");
+      progress(0.35 + 0.55 * (j / jobs.length), "Writing the " + jobs[j].name + " layer");
+      const layer = await doc.createPixelLayer({
+        name: jobs[j].name,
+        opacity: 100,
+        fillNeutral: true,
+        blendMode: BLEND_LUMINOSITY
+      });
+      // Keep every generated layer hidden until both maps are complete. Otherwise a
+      // later source strip could sample an already-written Dodge layer.
+      layer.visible = false;
+      await writeLuminanceMap(doc, layer, maps.delta, jobs[j].direction, lw, lh, fw, fh, profile);
+      made.push(layer);
+    }
 
-  progress(1, "Done");
-  return {
-    layers: made.length,
-    grouped: grouped,
-    hidPrevious: previous.length,
-    usedSelection: !!selectionMask,
-    workSize: [lw, lh],
-    ms: Date.now() - started
-  };
+    made.forEach(function (l) { l.visible = true; });
+
+    // Tidy up: one pass-through group, and hide what an earlier run left behind.
+    let grouped = false;
+    try {
+      const group = await doc.createLayerGroup({ name: GROUP_NAME, fromLayers: made, blendMode: BLEND_PASSTHROUGH });
+      if (String(group.blendMode).toLowerCase() !== "passthrough") group.blendMode = BLEND_PASSTHROUGH;
+      grouped = true;
+    } catch (e) {
+      console.warn("Auto Dodge & Burn: could not group the layers.", e);
+      made.forEach(function (l) { try { l.name = GROUP_NAME + " - " + l.name; } catch (err) { /* ignore */ } });
+    }
+    previous.forEach(function (l) { l.visible = false; });
+    keepPreviousHidden = true;
+
+    progress(1, "Done");
+    return {
+      layers: made.length,
+      grouped: grouped,
+      hidPrevious: previous.length,
+      usedSelection: !!selectionMask,
+      workSize: [lw, lh],
+      ms: Date.now() - started
+    };
+  } finally {
+    if (!keepPreviousHidden) {
+      previous.forEach(function (l, i) { l.visible = wasVisible[i]; });
+    }
+  }
+
 }
 
 /*

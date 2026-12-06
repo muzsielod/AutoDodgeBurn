@@ -52,6 +52,7 @@ test("flat image -> nothing to do", () => {
   const r = core.analyze(im.rgb, 120, 90, 3, { skin: false });
   assert(r.empty, "expected empty");
   assert(r.dodge.every(v => v === 0.5) && r.burn.every(v => v === 0.5));
+  assert(r.delta instanceof Float32Array, "renderer needs the original signed correction map");
 });
 
 test("smooth blobs are reduced, nothing else is invented", () => {
@@ -108,6 +109,53 @@ test("upsampling: constant map stays constant, identity scale is exact", () => {
   const o2 = new Uint8Array(lw * lh * 3);
   core.upsampleStripRGB(m2, lw, core.makeAxis(lw, lw), core.makeAxis(lh, lh), lw, 0, lh, o2);
   for (let i = 0; i < lw * lh; i++) assert(o2[i * 3] === Math.round(m2[i] * 255) && o2[i * 3 + 1] === o2[i * 3], "pixel " + i);
+});
+
+test("Luminosity output retains fine luminance texture, separates Dodge/Burn, and preserves alpha", () => {
+  const source = new Uint8Array([
+    182, 121, 94, 255,
+    188, 126, 99, 210,
+    176, 116, 91, 160,
+    194, 131, 105, 80
+  ]);
+  const fw = 4, fh = 1, lw = 2, lh = 1;
+  const ax = core.makeAxis(lw, fw), ay = core.makeAxis(lh, fh);
+  const positive = new Float32Array([0.06, 0.06]);
+  const dodged = new Uint8Array(source.length);
+  core.upsampleLuminanceStrip(positive, source, 4, lw, ax, ay, fw, 0, 1, "dodge", dodged);
+  for (let i = 0; i < fw; i++) {
+    const si = i * 4, oi = i * 4;
+    const originalLum = 0.30 * source[si] + 0.59 * source[si + 1] + 0.11 * source[si + 2];
+    const expected = Math.min(255, Math.round(originalLum + 0.06 * 255));
+    assert(dodged[oi] === expected && dodged[oi + 1] === expected && dodged[oi + 2] === expected,
+      "Dodge target luminance " + i);
+    assert.strictEqual(dodged[oi + 3], source[si + 3], "alpha must be preserved");
+  }
+  const baseStep = (0.30 * source[4] + 0.59 * source[5] + 0.11 * source[6])
+    - (0.30 * source[0] + 0.59 * source[1] + 0.11 * source[2]);
+  const outputStep = dodged[4] - dodged[0];
+  assert(Math.abs(baseStep - outputStep) <= 1, "fine luminance detail must survive a uniform dodge");
+
+  const burnOnly = new Uint8Array(source.length);
+  core.upsampleLuminanceStrip(positive, source, 4, lw, ax, ay, fw, 0, 1, "burn", burnOnly);
+  for (let i = 0; i < fw; i++) {
+    const si = i * 4, expected = Math.round(0.30 * source[si] + 0.59 * source[si + 1] + 0.11 * source[si + 2]);
+    assert.strictEqual(burnOnly[si], expected, "positive corrections must not enter the Burn layer");
+    assert.strictEqual(burnOnly[si + 3], 0, "inactive Burn pixels must be transparent");
+  }
+
+  const negative = new Float32Array([-0.04, -0.04]);
+  const burned = new Uint8Array(source.length);
+  core.upsampleLuminanceStrip(negative, source, 4, lw, ax, ay, fw, 0, 1, "burn", burned);
+  for (let i = 0; i < fw; i++) {
+    const si = i * 4, expected = Math.max(0, Math.round(0.30 * source[si] + 0.59 * source[si + 1] + 0.11 * source[si + 2] - 0.04 * 255));
+    assert.strictEqual(burned[si], expected, "Burn target luminance " + i);
+    assert.strictEqual(burned[si + 3], source[si + 3], "active Burn pixels must retain source alpha");
+  }
+
+  const dodgeOnly = new Uint8Array(source.length);
+  core.upsampleLuminanceStrip(negative, source, 4, lw, ax, ay, fw, 0, 1, "dodge", dodgeOnly);
+  for (let i = 0; i < fw; i++) assert.strictEqual(dodgeOnly[i * 4 + 3], 0, "inactive Dodge pixels must be transparent");
 });
 
 test("strips of the full image equal the one-shot result", () => {
