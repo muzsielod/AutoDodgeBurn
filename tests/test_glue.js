@@ -13,7 +13,7 @@ let world;
 function newWorld(over) {
   world = Object.assign({
     doc: null, events: [], puts: [], layerCount: 0, getPixelsCalls: [], selection: null,
-    failGetPixels: false, failSourceReads: false, failGetSelection: false, image: null, sourceComponents: 3
+    failGetPixels: false, failSourceReads: false, failGetSelection: false, image: null, sourceImage: null, sourceComponents: 3, captureBuffers: true
   }, over || {});
   return world;
 }
@@ -82,7 +82,9 @@ const mockPhotoshop = {
         assert(!o.targetSize, "full-resolution strip reads must not request scaling");
         w = o.sourceBounds.right - o.sourceBounds.left;
         h = o.sourceBounds.bottom - o.sourceBounds.top;
-        const rgb = world.image ? world.image(w, h) : skinPixels(w, h, true);
+        const rgb = world.sourceImage
+          ? world.sourceImage(w, h, o.sourceBounds.top)
+          : new Uint8Array(w * h * 3).fill(160);
         components = world.sourceComponents || 3;
         data = components === 4 ? withAlpha(rgb) : rgb;
       } else {
@@ -91,7 +93,7 @@ const mockPhotoshop = {
         data = world.image ? world.image(w, h) : skinPixels(w, h, true);
         components = 3; // analysis is explicitly matted to RGB
       }
-      entry.data = data; entry.width = w; entry.height = h; entry.components = components;
+      entry.data = world.captureBuffers ? data : null; entry.width = w; entry.height = h; entry.components = components;
       return { imageData: { width: w, height: h, components, colorProfile: "sRGB IEC61966-2.1", async getData() { return data; }, dispose() { world.events.push(["dispose"]); } }, sourceBounds: o.sourceBounds || { left: 0, top: 0, right: w, bottom: h }, level: 0 };
     },
     async getSelection(o) {
@@ -109,7 +111,7 @@ const mockPhotoshop = {
     async putPixels(o) {
       assert(o.layerID >= 100, "layerID");
       assert(o.imageData && o.imageData.buf, "imageData");
-      world.puts.push({ layerID: o.layerID, replace: o.replace, top: o.targetBounds.top, left: o.targetBounds.left, rows: o.imageData.o.height, width: o.imageData.o.width, components: o.imageData.o.components, buf: o.imageData.buf });
+      world.puts.push({ layerID: o.layerID, replace: o.replace, top: o.targetBounds.top, left: o.targetBounds.left, rows: o.imageData.o.height, width: o.imageData.o.width, components: o.imageData.o.components, bytes: o.imageData.buf.length, buf: world.captureBuffers ? o.imageData.buf : null });
     }
   }
 };
@@ -166,12 +168,12 @@ const names = () => world.events.filter(e => e[0] === "createPixelLayer").map(e 
   });
 
   await test("large document: analysed at 1600 px, written in contiguous chunks (replace only on the first)", async () => {
-    newWorld(); world.doc = makeDoc(12000, 9000);
+    newWorld({ captureBuffers: false }); world.doc = makeDoc(12000, 9000);
     await generate(Object.assign({}, P, { separateLayers: false }), {});
     const ts = world.getPixelsCalls[0].opts.targetSize;
     assert.deepStrictEqual([ts.width, ts.height], [1600, 1200]);
     assert(world.puts.length > 1, "expected several chunks, got " + world.puts.length);
-    let row = 0; world.puts.forEach((p, i) => { assert.strictEqual(p.top, row); assert.strictEqual(p.replace, i === 0); assert(p.buf.length <= 24 * 1024 * 1024); row += p.rows; });
+    let row = 0; world.puts.forEach((p, i) => { assert.strictEqual(p.top, row); assert.strictEqual(p.replace, i === 0); assert(p.bytes <= 24 * 1024 * 1024); row += p.rows; });
     assert.strictEqual(row, 9000);
     const strips = world.getPixelsCalls.filter(c => c.opts.sourceBounds);
     assert.strictEqual(strips.length, world.puts.length);
