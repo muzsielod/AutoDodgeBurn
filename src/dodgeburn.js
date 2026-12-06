@@ -12,8 +12,8 @@
  *      of the average, so they cannot cause halos),
  *   3. where the real tone is darker than that -> dodge (lighten), where brighter -> burn (darken);
  *      big deviations are treated as real features and left alone,
- *   4. express the corrections as 50%-gray Soft Light maps.
- * The maps are smooth, so fine skin texture is never touched.
+ *   4. return signed, low-frequency luminance corrections for native-resolution rendering.
+ * The Photoshop writer reintroduces the source image's fine luminance detail when building layers.
  */
 
 const DEFAULTS = Object.freeze({
@@ -214,8 +214,9 @@ function toneAwareTarget(Lm, flatW, w, h, sigmaSpace, sigmaRange, ws, outT, outD
 /*
  * rgb    : Uint8Array / Uint8ClampedArray, chunky, `stride` components per pixel (3 or 4)
  * params : see DEFAULTS; optional `mask` (Float32Array, w*h, 0..1) limits the effect, e.g. a selection
- * returns: { width, height, dodge, burn, empty }
- *          dodge / burn are Float32Array gray maps (0.5 = no change); `empty` is true when nothing changes.
+ * returns: { width, height, dodge, burn, delta, empty }
+ *          delta is a signed Float32Array of luminance corrections; dodge / burn remain as
+ *          equivalent Soft Light maps for regression analysis and compatibility.
  *          With params.debug a `debug` object carries the intermediate maps.
  */
 function analyze(rgb, w, h, stride, params, onProgress) {
